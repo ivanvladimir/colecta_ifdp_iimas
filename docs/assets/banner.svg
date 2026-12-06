@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" width="1200" height="300" role="img" aria-labelledby="t d">
+  <title id="t">Colecta</title>
+  <desc id="d">Colecta: recolección de voz para corpus de lenguas con pocos recursos</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5b21b6"/>
+      <stop offset="0.6" stop-color="#7c3aed"/>
+      <stop offset="1" stop-color="#db2777"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="300" rx="24" fill="url(#bg)"/>
+  <!-- waveform -->
+  <g fill="#fbbf24" opacity="0.9">
+    <rect x="80"  y="130" width="14" height="40"  rx="7"/>
+    <rect x="104" y="105" width="14" height="90"  rx="7"/>
+    <rect x="128" y="80"  width="14" height="140" rx="7"/>
+    <rect x="152" y="115" width="14" height="70"  rx="7"/>
+    <rect x="176" y="95"  width="14" height="110" rx="7"/>
+    <rect x="200" y="125" width="14" height="50"  rx="7"/>
+    <rect x="224" y="140" width="14" height="20"  rx="7"/>
+  </g>
+  <text x="290" y="160" font-family="Noto Sans, Helvetica, Arial, sans-serif" font-size="96" font-weight="700" fill="#ffffff">Colecta</text>
+  <text x="294" y="215" font-family="Noto Sans, Helvetica, Arial, sans-serif" font-size="30" fill="#f5f3ff">Recolección de voz para lenguas con pocos recursos</text>
+</svg>
