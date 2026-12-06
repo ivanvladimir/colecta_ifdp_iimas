@@ -1,0 +1,58 @@
+{# Shown to a recorder instead of the recorder until they accept, once per project #}
+<div class="max-w-3xl mx-auto space-y-6" x-data x-init="document.title = {{ (project.name ~ ' · participación | Colecta') | tojson | forceescape }}">
+    <header>
+        <a href="{{ url_for('projects_page') }}" class="link text-sm">← Proyectos</a>
+        <h1 class="text-2xl font-bold mt-2">{{ project.name }}</h1>
+        {% if project.description %}<p class="c-muted">{{ project.description }}</p>{% endif %}
+    </header>
+    {% include "projects/_alerts.html" %}
+
+    <section class="card bg-base-200" aria-labelledby="consent-title">
+        {# novalidate: the server answers in Spanish, next to the form, instead of the browser's bubble #}
+        <form class="card-body gap-4" novalidate
+              hx-post="{{ url_for('consent_htmx', project_id=project.id) }}"
+              hx-target="#protected-content" hx-swap="innerHTML">
+            <h2 id="consent-title" class="font-semibold text-lg">Tu participación</h2>
+            <p>Vas a leer textos en voz alta y grabarlos. Las grabaciones forman parte de una colección para investigación.</p>
+
+            <ul class="list-disc list-inside c-stack-sm">
+                <li><strong>Qué se guarda:</strong> tu voz, el texto tal como lo dijiste y tu nombre de usuario.</li>
+                <li><strong>Quién lo usa:</strong> solo el equipo de este proyecto{% if coordinator %}, coordinado por {{ coordinator }}{% endif %}. Por ahora no se comparte con nadie más.</li>
+                <li><strong>Si cambias de opinión:</strong> puedes dejar de grabar cuando quieras. Para pedir que se borren tus grabaciones, avisa a quien coordina el proyecto{% if project.contact %}: {% if contact_href %}<a class="link" href="{{ contact_href }}"{% if contact_href.startswith('http') %} target="_blank" rel="noopener"{% endif %}>{{ project.contact }}</a>{% else %}{{ project.contact }}{% endif %}{% endif %}.</li>
+            </ul>
+
+            <p class="text-sm c-muted">
+                Si más adelante se quieren compartir las grabaciones, sin tu nombre, te lo preguntaremos antes.
+                Detalles en el <a class="link" href="{{ url_for('page', view='aviso_privacidad_integral') }}" target="_blank" rel="noopener">aviso de privacidad (se abre en otra pestaña)</a>.
+            </p>
+
+            {# After a submit, adult/agree are defined: a missing box gets its own message and the focus #}
+            {% set tried = adult is defined %}
+            {% set adult_missing = tried and not adult %}
+            {% set agree_missing = tried and not agree %}
+            <div>
+                <label class="flex items-start gap-3 cursor-pointer py-1">
+                    <input type="checkbox" name="adult" value="true" class="checkbox checkbox-primary" required
+                           {% if adult %}checked{% endif %}
+                           {% if adult_missing %}aria-invalid="true" aria-describedby="adult-err" autofocus{% endif %}>
+                    <span>Confirmo que tengo <strong>18 años o más</strong>.</span>
+                </label>
+                {% if adult_missing %}<p id="adult-err" class="text-sm text-error font-semibold ml-9">Marca esta casilla para poder grabar.</p>{% endif %}
+            </div>
+            <div>
+                <label class="flex items-start gap-3 cursor-pointer py-1">
+                    <input type="checkbox" name="agree" value="true" class="checkbox checkbox-primary" required
+                           {% if agree %}checked{% endif %}
+                           {% if agree_missing %}aria-invalid="true" aria-describedby="agree-err"{% if not adult_missing %} autofocus{% endif %}{% endif %}>
+                    <span>Acepto grabar mi voz para este proyecto.</span>
+                </label>
+                {% if agree_missing %}<p id="agree-err" class="text-sm text-error font-semibold ml-9">Marca esta casilla para poder grabar.</p>{% endif %}
+            </div>
+
+            <div class="flex flex-wrap gap-3">
+                <button class="btn btn-primary c-tall">Aceptar y empezar a grabar</button>
+                <a href="{{ url_for('projects_page') }}" class="btn c-quiet c-tall">Ahora no</a>
+            </div>
+        </form>
+    </section>
+</div>

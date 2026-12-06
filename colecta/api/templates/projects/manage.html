@@ -158,4 +158,18 @@
         </form>
         <p class="text-sm c-muted mt-2">Así el navegador y los lectores de pantalla no leen los textos como si fueran español.</p>
     </section>
+
+    <section aria-labelledby="contact-title">
+        <h2 id="contact-title" class="text-lg font-semibold mb-3">Contacto para quienes graban</h2>
+        <form hx-post="{{ url_for('set_contact_htmx', project_id=project.id) }}" {{ detail_target | safe }}
+              class="flex flex-wrap gap-2 items-end">
+            <label class="flex-1">
+                <span class="label-text">Correo, teléfono o enlace (opcional)</span>
+                <input name="contact" value="{{ project.contact or '' }}" maxlength="200" placeholder="p. ej. coordinacion@ejemplo.mx o +52 55 1234 5678"
+                       class="input w-full mt-1">
+            </label>
+            <button class="btn c-quiet c-tall">Guardar</button>
+        </form>
+        <p class="text-sm c-muted mt-2">Aparece en la página de grabación y en el consentimiento, para dudas o para pedir que se borren grabaciones.</p>
+    </section>
 </div>

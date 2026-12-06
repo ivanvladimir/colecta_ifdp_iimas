@@ -8,5 +8,9 @@
             </a>
             <a class="link link-hover" href="https://twitter.com/l52mas">Twitter</a>
         </nav>
+        <nav class="w-full flex flex-wrap gap-x-5 gap-y-2 text-xs text-base-content/70" aria-label="Avisos de privacidad">
+            <a class="link link-hover" href="{{ url_for('page', view='aviso_privacidad_simplificado') }}">Aviso de privacidad simplificado</a>
+            <a class="link link-hover" href="{{ url_for('page', view='aviso_privacidad_integral') }}">Aviso de privacidad integral</a>
+        </nav>
     </div>
 </footer>

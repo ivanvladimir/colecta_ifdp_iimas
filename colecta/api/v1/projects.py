@@ -51,11 +51,28 @@ AUDIO_EXT = {
     "audio/x-wav": "wav",
 }
 MAX_TEXT_UPLOAD_BYTES = 5 * 1024 * 1024
+MAX_TRANSCRIPTION_CHARS = 5000
 TEXTS_SHOWN = 200
 PREVIEW_SHOWN = 10
 # BCP 47, loosely: a 2-3 letter language plus optional subtags (nah, es-MX, zap-Latn)
 LANGUAGE_RE = re.compile(r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$")
 ROLE_LABEL = {UserRole.user: "grabador(a)", UserRole.reviewer: "revisor(a)"}
+
+
+def _contact_href(contact: str | None) -> str | None:
+    """A link for the project contact, only for shapes we recognize: an email,
+    a phone number or an http(s) URL. Anything else is shown as plain text,
+    so a manager can't plant a javascript: link."""
+    if not contact:
+        return None
+    if re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", contact):
+        return f"mailto:{contact}"
+    if re.fullmatch(r"https?://\S+", contact):
+        return contact
+    digits = re.sub(r"[\s().-]", "", contact)
+    if re.fullmatch(r"\+?\d{8,15}", digits):
+        return f"tel:{digits}"
+    return None
 
 
 def _language(raw: str | None) -> str | None:
@@ -97,6 +114,18 @@ async def _access(db: AsyncSession, project_id: int, user: dict) -> tuple[Projec
     ):
         return project, "record" if role == UserRole.user else "review"
     raise ForbiddenException("No tienes acceso a este proyecto.")
+
+
+async def _consented(db: AsyncSession, project_id: int, user_id: int) -> bool:
+    return (
+        await db.scalar(
+            select(ProjectMember.consented_at).where(
+                ProjectMember.project_id == project_id,
+                ProjectMember.user_id == user_id,
+            )
+        )
+        is not None
+    )
 
 
 def _render(
@@ -287,6 +316,13 @@ async def _render_detail(
         )
 
     if access == "record":
+        # Who recorders can ask, and who answers for the recordings (consent).
+        common["coordinator"] = await db.scalar(
+            select(User.name).where(User.id == project.owner_id)
+        )
+        common["contact_href"] = _contact_href(project.contact)
+        if not await _consented(db, pid, user["id"]):
+            return _render(ctx, request, "projects/consent.html", **common)
         rows = (
             await db.execute(
                 select(ProjectText, Recording)
@@ -308,6 +344,7 @@ async def _render_detail(
                 "content": t.content,
                 "status": r.status.value if r else None,
                 "comment": r.review_comment if r else None,
+                "transcription": r.transcription if r else None,
                 "audio_url": str(request.url_for("recording_audio", recording_id=r.id))
                 if r
                 else None,
@@ -358,6 +395,48 @@ async def project_htmx(
     user: CurrentUser,
 ):
     project, access = await _access(db, project_id, user)
+    return await _render_detail(request, db, ctx, user, project, access)
+
+
+@router.post("/{project_id}/consent", response_class=HTMLResponse)
+async def consent_htmx(
+    project_id: int,
+    request: Request,
+    db: Db,
+    ctx: Ctx,
+    user: CurrentUser,
+    adult: Annotated[bool, Form()] = False,
+    agree: Annotated[bool, Form()] = False,
+):
+    """A recorder confirms being 18+ and agrees to take part, once per project."""
+    project, access = await _access(db, project_id, user)
+    if access != "record":
+        raise ForbiddenException("Solo los usuarios del proyecto pueden grabar.")
+    if not (adult and agree):
+        return _render(
+            ctx,
+            request,
+            "projects/consent.html",
+            project=project,
+            message=None,
+            error=None,
+            # Keep what they ticked; the form says which box is missing, next to it.
+            adult=adult,
+            agree=agree,
+            contact_href=_contact_href(project.contact),
+            coordinator=await db.scalar(
+                select(User.name).where(User.id == project.owner_id)
+            ),
+        )
+    member = await db.scalar(
+        select(ProjectMember).where(
+            ProjectMember.project_id == project_id,
+            ProjectMember.user_id == user["id"],
+        )
+    )
+    if member.consented_at is None:
+        member.consented_at = datetime.now(UTC)
+        await db.commit()
     return await _render_detail(request, db, ctx, user, project, access)
 
 
@@ -569,6 +648,29 @@ async def set_language_htmx(
     )
 
 
+@router.post("/{project_id}/contact", response_class=HTMLResponse)
+async def set_contact_htmx(
+    project_id: int,
+    request: Request,
+    db: Db,
+    ctx: Ctx,
+    user: CurrentUser,
+    contact: Annotated[str | None, Form()] = None,
+):
+    project = await _manage(db, project_id, user)
+    contact = (contact or "").strip() or None
+    if contact and len(contact) > 200:
+        return await _render_detail(
+            request, db, ctx, user, project, "manage",
+            error="El contacto pasa de 200 caracteres.",
+        )
+    project.contact = contact
+    await db.commit()
+    return await _render_detail(
+        request, db, ctx, user, project, "manage", message="Contacto guardado."
+    )
+
+
 # ─── Recording ──────────────────────────────────────────────────────────────
 
 
@@ -579,13 +681,21 @@ async def upload_recording(
     db: Db,
     user: CurrentUser,
     audio: Annotated[UploadFile, File()],
+    transcription: Annotated[str, Form()] = "",
 ) -> dict:
     _, access = await _access(db, project_id, user)
     if access != "record":
         raise ForbiddenException("Solo los usuarios del proyecto pueden grabar.")
+    if not await _consented(db, project_id, user["id"]):
+        raise ForbiddenException("Primero acepta participar en el proyecto.")
     text = await db.get(ProjectText, text_id)
     if text is None or text.project_id != project_id:
         raise NotFoundException("Texto no encontrado.")
+    transcription = transcription.strip() or None
+    if transcription and len(transcription) > MAX_TRANSCRIPTION_CHARS:
+        raise BadRequestException(
+            f"El texto corregido pasa de {MAX_TRANSCRIPTION_CHARS} caracteres."
+        )
 
     limit = settings.MAX_RECORDING_MB * 1024 * 1024
     data = await audio.read(limit + 1)
@@ -619,10 +729,19 @@ async def upload_recording(
 
     old_path = None
     if rec is None:
-        db.add(Recording(text_id=text_id, user_id=user["id"], path=rel, mime=mime))
+        db.add(
+            Recording(
+                text_id=text_id,
+                user_id=user["id"],
+                path=rel,
+                mime=mime,
+                transcription=transcription,
+            )
+        )
     else:
         old_path = rec.path
         rec.path, rec.mime, rec.status = rel, mime, RecordingStatus.pending
+        rec.transcription = transcription
         rec.reviewer_id = rec.review_comment = rec.reviewed_at = None
         # Set by hand: a same-format re-take changes no other column, and the
         # review form uses this to spot audio replaced after it was loaded.

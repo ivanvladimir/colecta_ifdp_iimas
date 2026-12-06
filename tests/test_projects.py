@@ -110,8 +110,22 @@ def test_project_flow():
     assert "Se agregó a: trec, trev." in r.text and "no es grabador(a)" in r.text
     assert client.post(base, headers=outsider).status_code == 403
 
-    # The user records; bad formats are refused
+    # No recording until the user confirms age and agrees, both boxes required
     upload = f"{base}/texts/{text_id}/recording"
+    assert "18 años o más" in client.post(base, headers=rec_user).text
+    assert (
+        client.post(upload, files={"audio": ("a", b"v0", "audio/webm")}, headers=rec_user).status_code
+        == 403
+    )
+    consent = f"{base}/consent"
+    half = client.post(consent, data={"adult": "true"}, headers=rec_user).text
+    # The missing box is named next to it; the ticked one stays ticked
+    assert 'id="agree-err"' in half and 'id="adult-err"' not in half
+    assert half.count("checked") == 1
+    assert client.post(consent, data={"adult": "true", "agree": "true"}, headers=rec_user).status_code == 200
+    assert "18 años o más" not in client.post(base, headers=rec_user).text
+
+    # The user records; bad formats are refused
     bad = client.post(
         upload, files={"audio": ("a", b"x", "text/plain")}, headers=rec_user
     )
@@ -127,10 +141,15 @@ def test_project_flow():
         client.post(
             upload,
             files={"audio": ("a", b"v1", "audio/webm;codecs=opus")},
+            data={"transcription": "  uno, pues  "},
             headers=rec_user,
         ).status_code
         == 200
     )
+    # The re-take carries the recorder's own version of the prompt, trimmed
+    with get_db_ctx() as s:
+        assert s.scalars(select(Recording.transcription)).one() == "uno, pues"
+    assert "uno, pues" in client.post(base, headers=rec_user).text
     assert (
         client.post(
             upload, files={"audio": ("a", b"v1", "audio/webm")}, headers=reviewer
@@ -227,6 +246,16 @@ def test_project_flow():
     )
     client.post(f"{base}/language", data={"language": "nah"}, headers=pm)
     assert 'lang="nah"' in client.post(base, headers=rec_user).text
+
+    # Contact: recognized shapes become links, anything else stays plain text
+    client.post(f"{base}/contact", data={"contact": "coord@example.mx"}, headers=pm)
+    assert 'href="mailto:coord@example.mx"' in client.post(base, headers=rec_user).text
+    client.post(f"{base}/contact", data={"contact": "+52 55 1234 5678"}, headers=pm)
+    assert 'href="tel:+525512345678"' in client.post(base, headers=rec_user).text
+    client.post(f"{base}/contact", data={"contact": "javascript:alert(1)"}, headers=pm)
+    page = client.post(base, headers=rec_user).text
+    assert "javascript:alert(1)" in page and 'href="javascript' not in page
+    assert client.post(f"{base}/contact", data={"contact": "x"}, headers=rec_user).status_code == 403
 
     # The list says where each person stands
     assert "Grabaste 1 de 2" in client.post("/api/v1/projects", headers=rec_user).text

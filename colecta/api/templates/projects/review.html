@@ -18,6 +18,12 @@
         <div class="card-body gap-4">
             <div class="text-sm c-muted">{{ author.name }} · <span class="font-mono">{{ text.key }}</span></div>
             <p class="text-2xl leading-relaxed" {% if project.language %}lang="{{ project.language }}"{% endif %}>{{ text.content }}</p>
+            {% if rec.transcription and rec.transcription != text.content %}
+            <div>
+                <div class="text-sm font-semibold">Lo que dice quien grabó</div>
+                <p class="text-xl leading-relaxed" {% if project.language %}lang="{{ project.language }}"{% endif %}>{{ rec.transcription }}</p>
+            </div>
+            {% endif %}
 
             <button class="btn btn-primary c-tall c-full" x-show="!src" @click="load()" :disabled="loading"
                     x-init="if (window.colectaFocusReview) { window.colectaFocusReview = false; $el.focus() }">

@@ -67,7 +67,7 @@ def server(
         port=port,
         reload=reload,
         workers=workers,
-        reload_dirs=["colecta/"],
+        reload_dirs=["colecta/"] if reload else None,
         #                log_level=logging_level,
         factory=True,
     )

@@ -25,6 +25,8 @@ class Project(Base):
     # BCP 47 code of the texts (e.g. "nah"), so browsers and screen readers
     # don't read them as Spanish
     language: Mapped[str | None] = mapped_column(String(35), default=None)
+    # How recorders reach the coordinator: an email, a phone number or a link
+    contact: Mapped[str | None] = mapped_column(String(200), default=None)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), init=False
     )
@@ -42,6 +44,11 @@ class ProjectMember(Base):
         ForeignKey("projects.id", ondelete="CASCADE"), index=True
     )
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    # When a recorder confirmed being 18+ and agreed to take part; they can't
+    # record in the project until then.
+    consented_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
 
 
 class ProjectText(Base):
@@ -72,6 +79,9 @@ class Recording(Base):
     # Relative to RECORDINGS_DIR_PATH
     path: Mapped[str] = mapped_column(String(500))
     mime: Mapped[str] = mapped_column(String(100))
+    # What the recorder actually said: their corrected/interpreted version of
+    # the prompt, which may differ from ProjectText.content
+    transcription: Mapped[str | None] = mapped_column(Text, default=None)
     status: Mapped[RecordingStatus] = mapped_column(
         Enum(RecordingStatus, native_enum=False),
         default=RecordingStatus.pending,
