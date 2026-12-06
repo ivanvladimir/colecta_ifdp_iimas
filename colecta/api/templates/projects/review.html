@@ -20,6 +20,7 @@
                   hx-swap="innerHTML" class="flex flex-wrap gap-2 items-end">
                 <label class="form-control flex-1 min-w-48">
                     <span class="label-text mb-1">Comentario (se muestra a quien grabó)</span>
+                    <input type="hidden" name="version" value="{{ rec.updated_at }}">
                     <input name="comment" maxlength="2000" class="input input-bordered input-sm w-full">
                 </label>
                 <button name="decision" value="approved" class="btn btn-success btn-sm">Aprobar</button>

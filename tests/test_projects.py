@@ -38,6 +38,12 @@ def _rec():
         return r.id, r.status.value, r.review_comment, r.path
 
 
+def _version():
+    """What the review form sends: changes when the audio is replaced."""
+    with get_db_ctx() as s:
+        return str(s.scalars(select(Recording.updated_at)).one())
+
+
 def test_project_flow():
     pm = _user("tpm", UserRole.project_manager)
     rec_user = _user("trec", UserRole.user)
@@ -124,13 +130,22 @@ def test_project_flow():
     # Reject -> user re-records -> back to pending, review cleared
     review = f"/api/v1/projects/recordings/{rec_id}/review"
     assert (
-        client.post(review, data={"decision": "rejected"}, headers=rec_user).status_code
+        client.post(
+            review,
+            data={"decision": "rejected", "version": _version()},
+            headers=rec_user,
+        ).status_code
         == 403
     )
     client.post(
-        review, data={"decision": "rejected", "comment": "ruido"}, headers=reviewer
+        review,
+        data={"decision": "rejected", "comment": "ruido", "version": _version()},
+        headers=reviewer,
     )
-    assert "ruido" in client.post(base, headers=rec_user).text  # comment reaches the user
+    assert (
+        "ruido" in client.post(base, headers=rec_user).text
+    )  # comment reaches the user
+    seen = _version()  # the reviewer loads the page with v1...
     client.post(upload, files={"audio": ("a", b"v2", "audio/ogg")}, headers=rec_user)
     _, status, comment, path = _rec()
     assert (status, comment, path.endswith(".ogg")) == ("pending", None, True)
@@ -141,8 +156,17 @@ def test_project_flow():
         path.split("/")[1]
     ]  # old .webm gone
 
+    # ...and can't approve v2 with the form loaded for v1
+    r = client.post(
+        review, data={"decision": "approved", "version": seen}, headers=reviewer
+    )
+    assert "La grabación cambió" in r.text and _rec()[1] == "pending"
+
     # Approved is final
-    client.post(review, data={"decision": "approved"}, headers=reviewer)
+    client.post(
+        review, data={"decision": "approved", "version": _version()}, headers=reviewer
+    )
+    assert _rec()[1] == "approved"
     assert (
         client.post(
             upload, files={"audio": ("a", b"v3", "audio/ogg")}, headers=rec_user

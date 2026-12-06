@@ -4,28 +4,17 @@ from contextlib import _AsyncGeneratorContextManager, asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-import anyio
 import fastapi
 from fastapi import APIRouter, Depends, FastAPI, Request
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.openapi.utils import get_openapi
 from fastapi.staticfiles import StaticFiles
 from fastapi_tailwind import tailwind
 
 from ..api.dependencies import get_current_admin
-from ..middleware.client_cache_middleware import ClientCacheMiddleware
 from ..middleware.logger_middleware import LoggerMiddleware
 from ..models import *  # noqa: F403
-from .config import (
-    AppSettings,
-    ClientSideCacheSettings,
-    CORSSettings,
-    DatabaseSettings,
-    EnvironmentOption,
-    EnvironmentSettings,
-    PathSettings,
-)
+from .config import EnvironmentOption, Settings
 from .db import Base
 from .db.database import async_engine as engine
 
@@ -37,34 +26,14 @@ async def create_tables() -> None:
 
 
 # -------------- application --------------
-async def set_threadpool_tokens(number_of_tokens: int = 100) -> None:
-    limiter = anyio.to_thread.current_default_thread_limiter()
-    limiter.total_tokens = number_of_tokens
-
-
 def lifespan_factory(
-    settings: (
-        DatabaseSettings
-        | AppSettings
-        # | ClientSideCacheSettings
-        | CORSSettings
-        | EnvironmentSettings
-    ),
-    create_tables_on_start: bool = True,
+    settings: Settings, create_tables_on_start: bool = True
 ) -> Callable[[FastAPI], _AsyncGeneratorContextManager[Any]]:
     """Factory to create a lifespan async context manager for a FastAPI app."""
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator:
-        from asyncio import Event
-
-        initialization_complete = Event()
-        app.state.initialization_complete = initialization_complete
-
-        # await set_threadpool_tokens()
-
-        # Setting the starting time
-        app.state.start_time = time.monotonic()
+        app.state.start_time = time.monotonic()  # for /health uptime
 
         if create_tables_on_start:
             await create_tables()
@@ -74,145 +43,74 @@ def lifespan_factory(
             tailwind_stylesheet_path=Path("colecta/resources/input.css"),
         )
 
-        initialization_complete.set()
-
         yield
 
     return lifespan
 
 
-# -------------- application --------------
 def create_application(
     api_router: APIRouter,
     front_router: APIRouter,
-    settings: (
-        DatabaseSettings
-        | AppSettings
-        # | ClientSideCacheSettings
-        | CORSSettings
-        | EnvironmentSettings
-    ),
+    settings: Settings,
     create_tables_on_start: bool = True,
     lifespan: Callable[[FastAPI], _AsyncGeneratorContextManager[Any]] | None = None,
     **kwargs: Any,
 ) -> FastAPI:
-    """Creates and configures a FastAPI application based on the provided settings.
-
-    This function initializes a FastAPI application and configures it with various settings
-    and handlers based on the type of the `settings` object provided.
-
-    Parameters
-    ----------
-    router : APIRouter
-        The APIRouter object containing the routes to be included in the FastAPI application.
-    router : FrontRouter
-        The FrontRouter object containing the routes to be included in the FastAPI application.
-
-
-    settings
-        An instance representing the settings for configuring the FastAPI application.
-        It determines the configuration applied:
-
-        - AppSettings: Configures basic app metadata like name, description, contact, and license info.
-        - DatabaseSettings: Adds event handlers for initializing database tables during startup.
-        - ClientSideCacheSettings: Integrates middleware for client-side caching.
-        - CORSSettings: Integrates CORS middleware with specified origins.
-        - EnvironmentSettings: Conditionally sets documentation URLs and integrates custom routes for API documentation
-          based on the environment type.
-
-    create_tables_on_start : bool
-        A flag to indicate whether to create database tables on application startup.
-        Defaults to True.
-
-    **kwargs
-        Additional keyword arguments passed directly to the FastAPI constructor.
-
-    Returns
-    -------
-    FastAPI
-        A fully configured FastAPI application instance.
-
-    The function configures the FastAPI application with different features and behaviors
-    based on the provided settings. It includes setting up database connections
-    and client-side caching, and customizing the API documentation
-    based on the environment settings.
-    """
-    # --- before creating application ---
-    if isinstance(settings, AppSettings):
-        to_update = {
-            "title": settings.APP_NAME,
-            "root_path": settings.ROOT_PATH,
-            "description": settings.APP_DESCRIPTION,
-            "contact": {"name": settings.CONTACT_NAME, "email": settings.CONTACT_EMAIL},
-            "license_info": {"name": settings.LICENSE_NAME},
-        }
-        kwargs.update(to_update)
-
-    if isinstance(settings, EnvironmentSettings):
-        kwargs.update({"docs_url": None, "redoc_url": None, "openapi_url": None})
-
-    # Use custom lifespan if provided, otherwise use default factory
+    """The FastAPI app with routes, static files, middleware and, outside
+    production, API docs (admin-only unless ENVIRONMENT is local)."""
+    kwargs.update(
+        title=settings.APP_NAME,
+        root_path=settings.ROOT_PATH,
+        description=settings.APP_DESCRIPTION,
+        contact={"name": settings.CONTACT_NAME, "email": settings.CONTACT_EMAIL},
+        license_info={"name": settings.LICENSE_NAME},
+        # Served by docs_router below, so they can be protected
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
     if lifespan is None:
         lifespan = lifespan_factory(
             settings, create_tables_on_start=create_tables_on_start
         )
 
-    static_files = StaticFiles(directory=settings.STATIC_DIR_PATH)
     application = FastAPI(lifespan=lifespan, **kwargs)
     if settings.FORCE_HTTPS:
 
         @application.middleware("http")
         async def force_https_urls(request: Request, call_next):
-            forwarded_proto = request.headers.get("x-forwarded-proto")
-            if forwarded_proto == "https":
+            if request.headers.get("x-forwarded-proto") == "https":
                 request.scope["scheme"] = "https"
-            response = await call_next(request)
-            return response
+            return await call_next(request)
 
     application.include_router(api_router)
     application.include_router(front_router)
-    if isinstance(settings, PathSettings):
-        application.mount("/static", static_files, name="static")
-
-    if isinstance(settings, ClientSideCacheSettings):
-        application.add_middleware(
-            ClientCacheMiddleware, max_age=settings.CLIENT_CACHE_MAX_AGE
-        )
-
-    if isinstance(settings, CORSSettings):
-        application.add_middleware(
-            CORSMiddleware,
-            allow_origins=settings.CORS_ORIGINS,
-            allow_credentials=True,
-            allow_methods=settings.CORS_METHODS,
-            allow_headers=settings.CORS_HEADERS,
-        )
-
+    application.mount(
+        "/static", StaticFiles(directory=settings.STATIC_DIR_PATH), name="static"
+    )
     application.add_middleware(LoggerMiddleware)
 
-    if isinstance(settings, EnvironmentSettings):
-        if settings.ENVIRONMENT != EnvironmentOption.PRODUCTION:
-            docs_router = APIRouter()
-            if settings.ENVIRONMENT != EnvironmentOption.LOCAL:
-                docs_router = APIRouter(dependencies=[Depends(get_current_admin)])
+    if settings.ENVIRONMENT != EnvironmentOption.PRODUCTION:
+        docs_router = APIRouter()
+        if settings.ENVIRONMENT != EnvironmentOption.LOCAL:
+            docs_router = APIRouter(dependencies=[Depends(get_current_admin)])
 
-            @docs_router.get("/docs", include_in_schema=False)
-            async def get_swagger_documentation() -> fastapi.responses.HTMLResponse:
-                return get_swagger_ui_html(openapi_url="/openapi.json", title="docs")
+        @docs_router.get("/docs", include_in_schema=False)
+        async def get_swagger_documentation() -> fastapi.responses.HTMLResponse:
+            return get_swagger_ui_html(openapi_url="/openapi.json", title="docs")
 
-            @docs_router.get("/redoc", include_in_schema=False)
-            async def get_redoc_documentation() -> fastapi.responses.HTMLResponse:
-                return get_redoc_html(openapi_url="/openapi.json", title="docs")
+        @docs_router.get("/redoc", include_in_schema=False)
+        async def get_redoc_documentation() -> fastapi.responses.HTMLResponse:
+            return get_redoc_html(openapi_url="/openapi.json", title="docs")
 
-            @docs_router.get("/openapi.json", include_in_schema=False)
-            async def openapi() -> dict[str, Any]:
-                out: dict = get_openapi(
-                    title=application.title,
-                    version=application.version,
-                    routes=application.routes,
-                )
-                return out
+        @docs_router.get("/openapi.json", include_in_schema=False)
+        async def openapi() -> dict[str, Any]:
+            return get_openapi(
+                title=application.title,
+                version=application.version,
+                routes=application.routes,
+            )
 
-            application.include_router(docs_router)
+        application.include_router(docs_router)
 
     return application

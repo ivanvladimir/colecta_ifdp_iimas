@@ -32,7 +32,6 @@ class CryptSettings:
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
-    VERIFICATION_TOKEN_EXPIRE_MINUTES: int = 60
 
     @model_validator(mode="after")
     def check_secret_key_is_set(self) -> "CryptSettings":
@@ -54,11 +53,7 @@ class CryptSettings:
         return self
 
 
-class DatabaseSettings:
-    pass
-
-
-class SQLiteSettings(DatabaseSettings):
+class SQLiteSettings:
     SQLITE_URI: str = "./sql_app.db"
     SQLITE_SYNC_PREFIX: str = "sqlite:///"
     SQLITE_ASYNC_PREFIX: str = "sqlite+aiosqlite:///"
@@ -93,16 +88,6 @@ class EnvironmentSettings(BaseSettings):
     ENVIRONMENT: EnvironmentOption = EnvironmentOption.LOCAL
 
 
-class CORSSettings(BaseSettings):
-    CORS_ORIGINS: list[str] = ["*"]
-    CORS_METHODS: list[str] = ["*"]
-    CORS_HEADERS: list[str] = ["*"]
-
-
-class ClientSideCacheSettings(BaseSettings):
-    CLIENT_CACHE_MAX_AGE: int = 60
-
-
 class Settings(
     AppSettings,
     CryptSettings,
@@ -110,8 +95,6 @@ class Settings(
     PathSettings,
     AdminSettings,
     EnvironmentSettings,
-    CORSSettings,
-    ClientSideCacheSettings,
     BaseSettings,
 ):
     model_config = SettingsConfigDict(

@@ -10,6 +10,7 @@ import anyio
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.config import settings
@@ -448,14 +449,27 @@ async def upload_recording(
     dest = settings.RECORDINGS_DIR_PATH / rel
     await anyio.to_thread.run_sync(_write_atomic, dest, data)
 
+    old_path = None
     if rec is None:
         db.add(Recording(text_id=text_id, user_id=user["id"], path=rel, mime=mime))
     else:
-        if rec.path != rel:  # browser changed format: drop the old file
-            (settings.RECORDINGS_DIR_PATH / rec.path).unlink(missing_ok=True)
+        old_path = rec.path
         rec.path, rec.mime, rec.status = rel, mime, RecordingStatus.pending
         rec.reviewer_id = rec.review_comment = rec.reviewed_at = None
-    await db.commit()
+        # Set by hand: a same-format re-take changes no other column, and the
+        # review form uses this to spot audio replaced after it was loaded.
+        rec.updated_at = datetime.now(UTC)
+    try:
+        await db.commit()
+    except IntegrityError:
+        # Double submit: the other request inserted the row first and the
+        # file is on disk either way.
+        await db.rollback()
+        return {"status": "ok"}
+    # Only after the commit, so a failed save never leaves the row pointing
+    # at a deleted file.
+    if old_path and old_path != rel:  # browser changed format: drop the old file
+        (settings.RECORDINGS_DIR_PATH / old_path).unlink(missing_ok=True)
     return {"status": "ok"}
 
 
@@ -510,6 +524,7 @@ async def review_recording_htmx(
     ctx: Ctx,
     user: CurrentUser,
     decision: Annotated[RecordingStatus, Form()],
+    version: Annotated[str, Form()],
     comment: Annotated[str | None, Form()] = None,
 ):
     rec = await db.get(Recording, recording_id)
@@ -521,6 +536,17 @@ async def review_recording_htmx(
         raise ForbiddenException("Solo los revisores del proyecto pueden revisar.")
     if decision == RecordingStatus.pending:
         raise BadRequestException("Decisión no válida.")
+    # Same str() the form renders; changes whenever the audio is replaced
+    if str(rec.updated_at) != version:
+        return await _render_detail(
+            request,
+            db,
+            ctx,
+            user,
+            project,
+            "review",
+            error="La grabación cambió desde que cargaste la página: escúchala de nuevo.",
+        )
     rec.status = decision
     rec.reviewer_id = user["id"]
     rec.review_comment = (comment or "").strip()[:2000] or None

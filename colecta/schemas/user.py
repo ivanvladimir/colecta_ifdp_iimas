@@ -48,18 +48,6 @@ class UserBase(BaseModel):
     is_verified: bool = False
 
 
-class UserBrief(BaseModel):
-    is_deleted: bool = False
-    name: Annotated[str, Field(min_length=2, max_length=30, examples=["User Userson"])]
-    username: Annotated[
-        str,
-        Field(
-            min_length=2, max_length=20, pattern=r"^[a-z0-9]+$", examples=["userson"]
-        ),
-    ]
-    is_verified: bool = False
-
-
 class User(TimestampSchema, UserBase, UUIDSchema, PersistentDeletion):
     profile_image_url: Annotated[str | None, Field(default=None)]
     hashed_password: str
@@ -175,24 +163,8 @@ class UserUpdateInternal(UserUpdate):
     updated_at: datetime = None
 
 
-class UserRoleUpdate(BaseModel):
-    """Used by admins to update a user's role."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    role: UserRole
-
-
-class UserTierUpdate(BaseModel):
-    tier_id: int
-
-
 class UserDelete(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     is_deleted: bool
     deleted_at: datetime
-
-
-class UserRestoreDeleted(BaseModel):
-    is_deleted: bool

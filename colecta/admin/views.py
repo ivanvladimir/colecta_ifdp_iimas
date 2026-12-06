@@ -1,3 +1,5 @@
+import asyncio
+
 # Views list fields by column name; starlette-admin accepts that, but annotates
 # `fields` as BaseField instances only.
 # mypy: disable-error-code="list-item"
@@ -103,13 +105,17 @@ class UserView(DataclassModelView):
     ) -> None:
         if not data.get("password"):
             raise FormValidationError({"password": "La contraseña es obligatoria."})
-        obj.hashed_password = get_password_hash(data["password"])
+        obj.hashed_password = await asyncio.to_thread(
+            get_password_hash, data["password"]
+        )
 
     async def before_edit(
         self, request: Request, data: dict[str, Any], obj: Any
     ) -> None:
         if data.get("password"):
-            obj.hashed_password = get_password_hash(data["password"])
+            obj.hashed_password = await asyncio.to_thread(
+                get_password_hash, data["password"]
+            )
 
 
 class TierView(DataclassModelView):
