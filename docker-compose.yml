@@ -1,0 +1,22 @@
+services:
+  colecta:
+    build: .
+    image: colecta:latest
+    ports:
+      - "9000:9000"
+    env_file:
+      # secrets (SECRET_KEY, ...) — see .env.example / core/config.py
+      - .env
+    environment:
+      # sql_app.db lives here instead of the repo root so it can sit on a named volume
+      SQLITE_URI: /app/data/sql_app.db
+      # ENVIRONMENT: production   # also requires SECRET_KEY to be set via .env
+    volumes:
+      - ./config.toml:/app/config.toml:ro
+      # persisted state
+      - colecta-data:/app/data
+      - ./logs:/app/logs
+    restart: unless-stopped
+
+volumes:
+  colecta-data:

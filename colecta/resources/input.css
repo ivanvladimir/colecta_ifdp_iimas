@@ -1,0 +1,8 @@
+@import "tailwindcss";
+@source not "./tailwindcss";
+@source not "./daisyui{,*}.mjs";
+@source not "../static/vendor";
+@plugin "@tailwindcss/typography";
+@plugin "./daisyui.mjs" {
+  themes: emerald --default;
+}

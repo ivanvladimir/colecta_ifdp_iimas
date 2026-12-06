@@ -1,0 +1,10 @@
+# Example configuration for colecta
+[colecta]
+logging_json="False"
+logging_level="info" # DEBUG, INFO, WARNING, ERROR, CRITICAL
+logging_file="logs/colecta.log"
+
+[colecta.server]
+logging_file="logs/colecta.server.log"
+port=9000
+host="0.0.0.0"
