@@ -1,5 +1,4 @@
 import re
-from datetime import datetime
 from typing import Annotated
 
 from pydantic import (
@@ -11,7 +10,6 @@ from pydantic import (
     model_validator,
 )
 
-from ..core.schemas import PersistentDeletion, TimestampSchema, UUIDSchema
 from ..core.types import UserRole
 
 # Requires at least 8 characters with at least one lowercase letter, one
@@ -48,35 +46,6 @@ class UserBase(BaseModel):
     is_verified: bool = False
 
 
-class User(TimestampSchema, UserBase, UUIDSchema, PersistentDeletion):
-    profile_image_url: Annotated[str | None, Field(default=None)]
-    hashed_password: str
-    tier_id: int | None = None
-
-
-class UserRead(BaseModel):
-    id: int
-
-    name: Annotated[str, Field(min_length=2, max_length=30, examples=["User Userson"])]
-    username: Annotated[
-        str,
-        Field(
-            min_length=2, max_length=20, pattern=r"^[a-z0-9]+$", examples=["userson"]
-        ),
-    ]
-    email: Annotated[EmailStr, Field(examples=["user.userson@example.com"])]
-    institution: Annotated[str | None, Field(default=None)]
-    description: Annotated[str | None, Field(default=None)]
-    is_verified: bool
-    role: UserRole
-
-    profile_image_url: str | None
-
-    tier_id: int | None
-
-    model_config = ConfigDict(from_attributes=True)
-
-
 class UserCreate(UserBase):
     model_config = ConfigDict(extra="ignore")
     password: Annotated[
@@ -100,10 +69,8 @@ class UserCreateInternal(UserBase):
 class UserProfileUpdate(BaseModel):
     """Self-service update for a user's own 'normal' profile info.
 
-    Deliberately narrower than UserUpdate: excludes username (baked into
-    project directory paths, e.g. conversations/{username}/...), role,
-    password, and is_verified -- none of those are safe for a user to
-    change on themselves through a profile-editing endpoint.
+    Excludes username (access tokens carry it), role, password and
+    is_verified: none of those are safe for users to change on themselves.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -113,58 +80,3 @@ class UserProfileUpdate(BaseModel):
     institution: Annotated[str | None, Field(default=None, max_length=200)]
     description: Annotated[str | None, Field(default=None, max_length=1000)]
     profile_image_url: Annotated[str | None, Field(default=None, max_length=500)]
-
-
-class UserUpdate(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
-    name: Annotated[
-        str | None,
-        Field(min_length=2, max_length=30, examples=["User Userson"], default=None),
-    ]
-
-    username: Annotated[
-        str | None,
-        Field(
-            min_length=2,
-            max_length=20,
-            pattern=r"^[a-z0-9]+$",
-            examples=["userberg"],
-            default=None,
-        ),
-    ]
-    email: Annotated[
-        EmailStr | None, Field(examples=["user.userberg@example.com"], default=None)
-    ]
-    role: UserRole = UserRole.user
-
-    institution: Annotated[str | None, Field(default=None)]
-    description: Annotated[str | None, Field(default=None)]
-    password: Annotated[
-        str | None,
-        AfterValidator(_check_password_strength),
-        Field(
-            examples=["Str1ngst!"],
-            default=None,
-        ),
-    ]
-
-    profile_image_url: Annotated[
-        str | None,
-        Field(default=None),
-    ]
-    is_verified: Annotated[
-        bool | None, Field(default=False, description="True if user is verified")
-    ]
-
-
-class UserUpdateInternal(UserUpdate):
-    hashed_password: str | None = None
-    updated_at: datetime = None
-
-
-class UserDelete(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    is_deleted: bool
-    deleted_at: datetime

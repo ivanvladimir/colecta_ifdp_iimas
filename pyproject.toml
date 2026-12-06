@@ -11,7 +11,6 @@ dependencies = [
     "cyclopts>=4.10.1",
     "fastapi>=0.135.2",
     "fastapi-tailwind>=2.0.4a1",
-    "fastcrud>=0.21.0",
     "jinja2>=3.1.6",
     "markdown>=3.10.2",
     "nh3>=0.3.6",

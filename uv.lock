@@ -203,7 +203,6 @@ dependencies = [
     { name = "cyclopts" },
     { name = "fastapi" },
     { name = "fastapi-tailwind" },
-    { name = "fastcrud" },
     { name = "jinja2" },
     { name = "markdown" },
     { name = "nh3" },
@@ -235,7 +234,6 @@ requires-dist = [
     { name = "cyclopts", specifier = ">=4.10.1" },
     { name = "fastapi", specifier = ">=0.135.2" },
     { name = "fastapi-tailwind", specifier = ">=2.0.4a1" },
-    { name = "fastcrud", specifier = ">=0.21.0" },
     { name = "jinja2", specifier = ">=3.1.6" },
     { name = "markdown", specifier = ">=3.10.2" },
     { name = "nh3", specifier = ">=0.3.6" },
@@ -346,21 +344,6 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/94/24/c050046ab35d06959e1144615d5ffdc1707af197886e63b35ce6f46adbd7/fastapi_tailwind-2.0.4a1-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:5e16efe827ba44d45a59b195d59a6f17d120cb4394069477e831fbd574802fcc", size = 40838788 },
     { url = "https://files.pythonhosted.org/packages/95/36/aa5a939b31bf88bf48f18bbeb2ca7bbb31d28b96fd7235093f8c59c92cb0/fastapi_tailwind-2.0.4a1-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:3934b63e2bf23b42a3cdf6b97a8f17d2ff3ac20d7a011f054e2d6cc8287cd4ce", size = 42289518 },
     { url = "https://files.pythonhosted.org/packages/26/76/a857b0407ce71a43ce15683383d99eac0167f61294e6387c524b9abfd7f9/fastapi_tailwind-2.0.4a1-py3-none-win_amd64.whl", hash = "sha256:374cc85380e7030e1a12dc7e0b73b65c0ca504d573f0209b2b6f41294b313c69", size = 45700405 },
-]
-
-[[package]]
-name = "fastcrud"
-version = "0.23.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "fastapi" },
-    { name = "pydantic" },
-    { name = "sqlalchemy" },
-    { name = "sqlalchemy-utils" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/71/da/8207d203979e12021afbcd008291747046596307ea0c00104881b9028ce5/fastcrud-0.23.0.tar.gz", hash = "sha256:86f2de4a3a0feb38d537f4300a086f89ae0974b82bdc782294cce423363794c2", size = 128366 }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/c5/3b/dd0d72e02814e1400e9d10d217c5305c9f908ba5acf9125ccdd8f160728f/fastcrud-0.23.0-py3-none-any.whl", hash = "sha256:87ccb5125f5d5227a02ab38626e3261064dc7e5b72a2e53ed71076c1f4a5772a", size = 165214 },
 ]
 
 [[package]]
@@ -1259,18 +1242,6 @@ wheels = [
 [package.optional-dependencies]
 asyncio = [
     { name = "greenlet" },
-]
-
-[[package]]
-name = "sqlalchemy-utils"
-version = "0.41.2"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "sqlalchemy" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/4d/bf/abfd5474cdd89ddd36dbbde9c6efba16bfa7f5448913eba946fed14729da/SQLAlchemy-Utils-0.41.2.tar.gz", hash = "sha256:bc599c8c3b3319e53ce6c5c3c471120bd325d0071fb6f38a10e924e3d07b9990", size = 138017 }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/d5/f0/dc4757b83ac1ab853cf222df8535ed73973e0c203d983982ba7b8bc60508/SQLAlchemy_Utils-0.41.2-py3-none-any.whl", hash = "sha256:85cf3842da2bf060760f955f8467b87983fb2e30f1764fd0e24a48307dc8ec6e", size = 93083 },
 ]
 
 [[package]]

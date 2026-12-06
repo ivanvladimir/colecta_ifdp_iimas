@@ -15,7 +15,6 @@ from starlette_admin.exceptions import FormValidationError
 from starlette_admin.helpers import on_commit
 
 from ..core.security import get_password_hash
-from ..models.tier import Tier
 from ..models.user import User
 
 
@@ -92,7 +91,6 @@ class UserView(DataclassModelView):
         "description",
         "is_verified",
         "is_deleted",
-        "tier_id",
         "uuid",
         "created_at",
     ]
@@ -118,13 +116,6 @@ class UserView(DataclassModelView):
             )
 
 
-class TierView(DataclassModelView):
-    fields = ["id", "name", "created_at"]
-    exclude_fields_from_create = ["id", "created_at"]
-    exclude_fields_from_edit = ["id", "created_at"]
-
-
 def register_admin_views(admin: Admin) -> None:
     """Register every model managed from the admin interface."""
     admin.add_view(UserView(User, icon="fa fa-users", menu_label="Usuarios"))
-    admin.add_view(TierView(Tier, icon="fa fa-layer-group", menu_label="Tiers"))

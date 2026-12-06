@@ -361,20 +361,12 @@
                         if (this.accessToken) {
                             event.detail.headers['Authorization'] = `Bearer ${this.accessToken}`;
                         }
-                        // Lets the server group and phrase dates in the viewer's own day
-                        event.detail.headers['X-Timezone'] = Intl.DateTimeFormat().resolvedOptions().timeZone;
-                        // Add request timestamp for replay protection
-                        event.detail.headers['X-Request-Timestamp'] = Date.now().toString();
                     });
 
                     // Handle auth errors on ALL HTMX requests
                     document.addEventListener('htmx:responseError', (event) => {
                         if (event.detail.xhr.status === 401) {
-                            const url = event.detail.xhr.responseURL;
-                            // Skip if it's an auth endpoint itself
-                            if (!url.includes('/api/auth/')) {
-                                this.handleUnauthorized();
-                            }
+                            this.handleUnauthorized(event.detail.requestConfig);
                         } else {
                             this.showLoadError(event.detail.target, event.detail.xhr.status, event.detail.xhr, event.detail.requestConfig?.verb);
                         }
@@ -563,8 +555,9 @@
                     }
                 },
                 
-                async handleUnauthorized() {
-                    const refreshed = await this.refreshAccessToken();
+                async handleUnauthorized(request = null) {
+                    // One retry only: a deleted user still refreshes but always gets 401.
+                    const refreshed = !request?.headers['X-Auth-Retry'] && await this.refreshAccessToken();
                     if (!refreshed) {
                         // Keep the page visible (inert) so re-login can continue where it was.
                         this.accessToken = null;
@@ -572,8 +565,14 @@
                         this.sessionExpired = this.isAuthenticated;
                         this.protectedLoading = false;
                         this.showSessionExpired = true;
+                    } else if (request) {
+                        // Send the request again with the new token, so the action
+                        // (pasted texts, a review decision...) isn't lost.
+                        htmx.ajax(request.verb, request.path, {
+                            source: request.elt, target: request.target, values: request.formData,
+                            headers: { 'X-Auth-Retry': '1' },
+                        });
                     } else {
-                        // Retry the protected content load after refresh
                         this.loadProtectedContent();
                     }
                 },

@@ -3,11 +3,14 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse
 from pydantic import ValidationError
+from sqlalchemy import update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.db.database import async_get_db
 from ...core.dependencies.paths import RuntimeContext, get_default_context
-from ...crud.users import crud_users
+from ...core.security import get_user
+from ...models.user import User
 from ...schemas.user import UserProfileUpdate
 from ..dependencies import get_current_user
 
@@ -80,16 +83,15 @@ async def update_profile_htmx(
         )
 
     try:
-        await crud_users.update(db, object=profile.model_dump(), id=current_user["id"])
-    except Exception as e:
-        if (
-            "UNIQUE constraint failed: users.email" in str(e)
-            or "unique" in str(e).lower()
-            and "email" in str(e).lower()
-        ):
-            errors.append("Ese correo ya está en uso por otra cuenta.")
-        else:
-            errors.append(f"No se pudo actualizar el perfil: {e}")
+        await db.execute(
+            update(User)
+            .where(User.id == current_user["id"])
+            .values(**profile.model_dump())
+        )
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()  # email is the only unique field this form edits
+        errors.append("Ese correo ya está en uso por otra cuenta.")
         return ctx.templates_api.TemplateResponse(
             request=request,
             name="user/profile_content.html",
@@ -101,7 +103,7 @@ async def update_profile_htmx(
             },
         )
 
-    updated_user = await crud_users.get(db, id=current_user["id"])
+    updated_user = await get_user(db, User.id == current_user["id"])
     return ctx.templates_api.TemplateResponse(
         request=request,
         name="user/profile_content.html",

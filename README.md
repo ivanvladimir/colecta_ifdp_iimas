@@ -21,7 +21,7 @@ With Docker: `docker compose up --build`.
 ## CLI
 
 `uv run python -m colecta.main <command>`: `server`, `create-user`, `create-admin`,
-`create-batch-users PREFIX COUNT`, `audit-admin-users`, `create-tier`.
+`create-batch-users PREFIX COUNT`, `audit-admin-users`.
 Options come from flags, `COLECTA_*` env vars or `config.toml`.
 
 ## Layout
@@ -32,7 +32,7 @@ colecta/
 ├── api/         # /api/v1: auth, profile, home, health
 ├── front/       # page routes and Jinja templates
 ├── admin/       # starlette-admin panel
-├── models/ schemas/ crud/   # User, Tier
+├── models/ schemas/ crud/   # User, Project, ProjectText, Recording
 ├── content/     # markdown pages (main_notlogged, main_protected)
 └── main.py      # CLI entry point
 alembic/         # migrations

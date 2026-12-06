@@ -15,14 +15,8 @@ from ..api.dependencies import get_current_admin
 from ..middleware.logger_middleware import LoggerMiddleware
 from ..models import *  # noqa: F403
 from .config import EnvironmentOption, Settings
-from .db import Base
 from .db.database import async_engine as engine
-
-
-# -------------- database --------------
-async def create_tables() -> None:
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+from .db.database_sync import create_schema
 
 
 # -------------- application --------------
@@ -36,7 +30,10 @@ def lifespan_factory(
         app.state.start_time = time.monotonic()  # for /health uptime
 
         if create_tables_on_start:
-            await create_tables()
+            # Same as the CLI's init_db: a fresh DB is stamped at the newest
+            # migration, so later `alembic upgrade` runs don't recreate tables.
+            async with engine.begin() as conn:
+                await conn.run_sync(create_schema)
 
         tailwind.compile(
             settings.STATIC_DIR_PATH / "output.css",

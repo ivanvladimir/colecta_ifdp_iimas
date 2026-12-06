@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, Enum, ForeignKey, String, func
+from sqlalchemy import DateTime, Enum, String, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 from uuid6 import uuid7
@@ -45,10 +45,6 @@ class User(Base):
     is_verified: Mapped[bool] = mapped_column(
         default=False, index=True
     )  # Added index, often used for filtering
-
-    tier_id: Mapped[int | None] = mapped_column(
-        ForeignKey("tier.id"), index=True, default=None, init=False
-    )
 
     def __repr__(self) -> str:
         return f"<User id={self.id!r} username={self.username!r} email={self.email!r}>"

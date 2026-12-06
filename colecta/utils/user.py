@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from ..core.db.database_sync import get_db_ctx, init_db
 from ..core.security import get_password_hash
-from ..models import Tier, User
+from ..models import User
 from ..schemas.user import UserCreate, UserCreateInternal, UserRole
 
 
@@ -245,22 +245,3 @@ def create_batch_users(prefix: str, count: int, output: Path):
                 writer.writerow([username, email, "Anonimo", password])
 
     return len(created), len(skipped), output
-
-
-def create_tier():
-    tiername = Prompt.ask("Enter the tier name", default="free")
-    init_db()  # Ensure tables are created before querying
-
-    with get_db_ctx() as session:
-        query = select(Tier).where(Tier.name == tiername)
-        result = session.execute(query)
-        tier = result.scalar_one_or_none()
-
-    if tier is not None:
-        print(f"[red]Tier name '{tiername}' already exists[/]")
-        return False
-
-    with get_db_ctx() as session:
-        session.add(Tier(name=tiername))
-
-    print(f"Tiername '{tiername}' created successfully.")

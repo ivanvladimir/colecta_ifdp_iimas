@@ -7,14 +7,13 @@ import bcrypt
 import jwt
 from fastapi.security import OAuth2PasswordBearer
 from pydantic import SecretStr
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..crud.users import crud_users
+from ..models.user import User
 from .config import settings
-from .db.crud_token_blacklist import crud_token_blacklist
 from .db.token_blacklist import TokenBlacklist
-from .schemas import TokenBlacklistCreate, TokenData
+from .schemas import TokenData
 
 # =============================================================================
 # Configuration
@@ -56,17 +55,30 @@ def get_password_hash(password: str) -> str:
 # =============================================================================
 
 
+async def get_user(db: AsyncSession, *criteria) -> dict[str, Any] | None:
+    """The user's columns as a dict (what templates and routes use), or None."""
+    row = (await db.execute(select(User.__table__).where(*criteria))).mappings().first()
+    return dict(row) if row else None
+
+
+async def get_active_user(
+    db: AsyncSession, username_or_email: str
+) -> dict[str, Any] | None:
+    """A verified, not deleted user, by email if the name has an @ (usernames
+    can't), else by username."""
+    column = User.email if "@" in username_or_email else User.username
+    return await get_user(
+        db,
+        column == username_or_email,
+        User.is_deleted.is_(False),
+        User.is_verified.is_(True),
+    )
+
+
 async def authenticate_user(
     username_or_email: str, password: str, db: AsyncSession
 ) -> dict[str, Any] | None:
-    if "@" in username_or_email:
-        db_user = await crud_users.get(
-            db=db, email=username_or_email, is_deleted=False, is_verified=True
-        )
-    else:
-        db_user = await crud_users.get(
-            db=db, username=username_or_email, is_deleted=False, is_verified=True
-        )
+    db_user = await get_active_user(db, username_or_email)
 
     # bcrypt takes ~0.25 s and releases the GIL: a thread keeps requests running.
     if not db_user or not await asyncio.to_thread(
@@ -130,8 +142,7 @@ async def verify_token(
     token: str, expected_token_type: TokenType, db: AsyncSession
 ) -> TokenData | None:
     """Verify an HTTP auth token. Checks the DB blacklist."""
-    is_blacklisted = await crud_token_blacklist.exists(db, token=token)
-    if is_blacklisted:
+    if await _is_blacklisted(db, token):
         return None
 
     try:
@@ -158,13 +169,20 @@ async def blacklist_token(token: str, db: AsyncSession) -> None:
     # Expired tokens fail jwt.decode anyway: drop their rows so the table
     # only holds what can still be used.
     await db.execute(delete(TokenBlacklist).where(TokenBlacklist.expires_at < now))
-    if await crud_token_blacklist.exists(db, token=token):
-        await db.commit()
-        return
-    await crud_token_blacklist.create(
-        db,
-        object=TokenBlacklistCreate(
-            token=token,
-            expires_at=datetime.fromtimestamp(payload["exp"], UTC).replace(tzinfo=None),
-        ),
+    if not await _is_blacklisted(db, token):
+        db.add(
+            TokenBlacklist(
+                token=token,
+                expires_at=datetime.fromtimestamp(payload["exp"], UTC).replace(
+                    tzinfo=None
+                ),
+            )
+        )
+    await db.commit()
+
+
+async def _is_blacklisted(db: AsyncSession, token: str) -> bool:
+    return (
+        await db.scalar(select(TokenBlacklist.id).where(TokenBlacklist.token == token))
+        is not None
     )

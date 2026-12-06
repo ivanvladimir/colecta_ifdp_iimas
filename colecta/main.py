@@ -174,19 +174,6 @@ def audit_admin_users(
     audit_admin_users()
 
 
-@cli.command
-def create_tier(
-    *,
-    log_opts: Logging = Logging(),
-) -> None:
-    """Create a tier."""
-    log_opts.setup()
-    from .utils.user import create_tier
-
-    print("About to create a [yellow]tier[/].")
-    create_tier()
-
-
 @cli.meta.default
 def meta(
     *tokens: Annotated[str, cyclopts.Parameter(show=False, allow_leading_hyphen=True)],
