@@ -13,7 +13,7 @@ from fastapi.templating import Jinja2Templates
 # on a few tags so footnote anchors (footnotes extension) and code-block
 # language hints (fenced_code extension) keep working.
 _ALLOWED_ATTRIBUTES = {tag: set(attrs) for tag, attrs in nh3.ALLOWED_ATTRIBUTES.items()}
-for _tag in ("a", "sup", "div", "code", "pre", "i", "h1", "h2", "h3", "h4", "h5", "h6"):
+for _tag in ("a", "sup", "div", "p", "span", "ol", "li", "code", "pre", "i", "h1", "h2", "h3", "h4", "h5", "h6"):
     _ALLOWED_ATTRIBUTES.setdefault(_tag, set())
     _ALLOWED_ATTRIBUTES[_tag] |= {"id", "class"}
 

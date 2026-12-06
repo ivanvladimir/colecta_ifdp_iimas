@@ -1,35 +1,72 @@
-<div class="max-w-4xl mx-auto space-y-8">
-    <div>
+{# One recording at a time: listen → decide → next. reviewCard() lives in front/templates/projects/page.html #}
+<div class="max-w-2xl mx-auto space-y-6">
+    <header>
         <a href="{{ url_for('projects_page') }}" class="link text-sm">← Proyectos</a>
         <h1 class="text-2xl font-bold mt-2">{{ project.name }}</h1>
-        <p class="opacity-70">{{ pending_total }} grabaciones por revisar{% if pending_total > queue | length %} · se muestran las {{ queue | length }} más antiguas{% endif %}.</p>
-    </div>
+        <p class="c-muted">
+            {% if pending_total == 1 %}Queda 1 grabación por revisar.
+            {% elif pending_total %}Quedan {{ pending_total }} grabaciones por revisar.{% endif %}
+        </p>
+    </header>
     {% include "projects/_alerts.html" %}
 
     {% if queue %}
-    <ul class="space-y-4">
-        {% for rec, text, author in queue %}
-        <li class="card bg-base-200"><div class="card-body gap-3">
-            <div class="text-sm opacity-60"><span class="font-mono">{{ text.key }}</span> · {{ author.name }} ({{ author.username }})</div>
-            <p class="text-lg">{{ text.content }}</p>
-            <div x-data='clip({{ url_for("recording_audio", recording_id=rec.id) | string | tojson }})'>
-                <button class="btn btn-sm" x-show="!src" @click="load()" :disabled="loading">▶ Escuchar</button>
-                <audio x-ref="player" x-show="src" x-cloak :src="src" controls></audio>
-            </div>
+    {% set rec, text, author = queue[0] %}
+    <section class="card border c-wash" aria-label="Grabación para revisar"
+             x-data='reviewCard({{ url_for("recording_audio", recording_id=rec.id) | string | tojson }})'
+             @keydown.window="onKey($event)">
+        <div class="card-body gap-4">
+            <div class="text-sm c-muted">{{ author.name }} · <span class="font-mono">{{ text.key }}</span></div>
+            <p class="text-2xl leading-relaxed" {% if project.language %}lang="{{ project.language }}"{% endif %}>{{ text.content }}</p>
+
+            <button class="btn btn-primary c-tall c-full" x-show="!src" @click="load()" :disabled="loading"
+                    x-init="if (window.colectaFocusReview) { window.colectaFocusReview = false; $el.focus() }">
+                <span x-show="!loading" class="inline-flex items-center gap-2"><svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>Escuchar</span><span x-show="loading" x-cloak>Cargando…</span>
+                <kbd class="kbd kbd-sm c-kbd">P</kbd>
+            </button>
+            <audio x-ref="player" x-show="src" x-cloak :src="src" controls class="w-full"
+                   @play="played = true" @ended="heard = true"></audio>
+
             <form hx-post="{{ url_for('review_recording_htmx', recording_id=rec.id) }}" hx-target="#protected-content"
-                  hx-swap="innerHTML" class="flex flex-wrap gap-2 items-end">
-                <label class="form-control flex-1 min-w-48">
-                    <span class="label-text mb-1">Comentario (se muestra a quien grabó)</span>
-                    <input type="hidden" name="version" value="{{ rec.updated_at }}">
-                    <input name="comment" maxlength="2000" class="input input-bordered input-sm w-full">
+                  hx-swap="innerHTML" class="space-y-4"
+                  @keydown.enter="$event.target.tagName === 'INPUT' && $event.preventDefault()">
+                <input type="hidden" name="version" value="{{ rec.updated_at }}">
+
+                <fieldset :disabled="!played">
+                    <legend class="font-semibold mb-2">Si hay que grabar otra vez, ¿por qué?</legend>
+                    <div class="flex flex-wrap gap-2" x-ref="reasons">
+                        {% for r in reasons %}
+                        <label class="c-chip"><input type="radio" name="reason" value="{{ r }}" x-model="reason" class="sr-only">{{ r }}</label>
+                        {% endfor %}
+                    </div>
+                </fieldset>
+                <label class="block">
+                    <span class="label-text">Comentario para quien grabó (opcional)</span>
+                    <input name="comment" x-model="comment" maxlength="2000" class="input w-full mt-1" :disabled="!played">
                 </label>
-                <button name="decision" value="approved" class="btn btn-success btn-sm">Aprobar</button>
-                <button name="decision" value="rejected" class="btn btn-error btn-sm">Rechazar</button>
+
+                <p class="text-sm c-muted" x-show="!played">Escucha la grabación para poder decidir.</p>
+                <p class="text-sm c-muted" x-show="played && !heard" x-cloak>Escúchala completa para poder aprobarla.</p>
+
+                <div class="c-grid2">
+                    <button name="decision" value="rejected" class="btn c-quiet-error c-tall"
+                            :disabled="!played || !(reason || comment.trim())">
+                        Rechazar <kbd class="kbd kbd-sm c-kbd">R</kbd>
+                    </button>
+                    <button name="decision" value="approved" class="btn btn-success c-tall" x-ref="approve" :disabled="!heard">
+                        Aprobar <kbd class="kbd kbd-sm c-kbd">A</kbd>
+                    </button>
+                </div>
             </form>
-        </div></li>
-        {% endfor %}
-    </ul>
+        </div>
+    </section>
     {% else %}
-    <div role="status" class="alert"><span>No hay grabaciones por revisar.</span></div>
+    <div role="status" class="card bg-base-200">
+        <div class="card-body items-center text-center gap-3">
+            <h2 class="text-xl font-semibold">No hay grabaciones por revisar</h2>
+            <p class="c-muted">Cuando alguien grabe un texto de este proyecto, aparecerá aquí.</p>
+            <a href="{{ url_for('projects_page') }}" class="btn c-quiet c-tall">Volver a proyectos</a>
+        </div>
+    </div>
     {% endif %}
 </div>

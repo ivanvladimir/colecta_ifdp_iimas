@@ -105,7 +105,9 @@ async def login_json(
         username_or_email=data.username, password=data.password, db=db
     )
     if not user:
-        raise UnauthorizedException("Usuario, email o contraseña incorrectos.")
+        raise UnauthorizedException(
+            "El usuario o la contraseña no son correctos. Revisa que estén bien escritos."
+        )
 
     access_token = await create_access_token(data={"sub": user["username"]})
     refresh_token = await create_refresh_token(data={"sub": user["username"]})
@@ -133,7 +135,9 @@ async def login_form(
         username_or_email=form_data.username, password=form_data.password, db=db
     )
     if not user:
-        raise UnauthorizedException("Usuario, email o contraseña incorrectos.")
+        raise UnauthorizedException(
+            "El usuario o la contraseña no son correctos. Revisa que estén bien escritos."
+        )
 
     access_token = await create_access_token(
         data={"sub": user["username"]},

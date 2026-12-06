@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="es" data-theme="emerald">
+<html lang="es" data-theme="colecta">
 <head>
     {% block analytics %}{% endblock %}
     <meta charset="UTF-8">
@@ -8,6 +8,7 @@
 
     <!-- Tailwind CSS + DaisyUI -->
     <link rel="stylesheet" href="{{ url_for('static', path='output.css') }}" />
+    <link rel="stylesheet" href="{{ url_for('static', path='app.css') }}" />
 
     <link rel="icon" type="image/png" href="{{ url_for('static', path='favicon-96x96.png') }}" sizes='96x96' />
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', path='favicon.svg') }}" />
@@ -17,15 +18,17 @@
     <link rel="manifest" href="{{ url_for('static', path='site.webmanifest') }}" />
 
     <!-- HTMX -->
-    <script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.10/dist/htmx.min.js" 
+    <!-- Self-hosted (same bytes as the CDN build, checked by integrity): the page must work on weak or filtered connections -->
+    <script src="{{ url_for('static', path='vendor/htmx-2.0.10.min.js') }}"
           integrity="sha384-H5SrcfygHmAuTDZphMHqBJLc3FhssKjG7w/CeCpFReSfwBWDTKpkzPP8c+cLsK+V"
-          crossorigin="anonymous"></script>
+></script>
 
     <!-- Alpine.js -->
-    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.17.6/dist/cdn.min.js"
+    <script defer src="{{ url_for('static', path='vendor/alpinejs-3.17.6.min.js') }}"
           integrity="sha384-xIMl+lkjsDN8G/RIDBscY4bn6EwDgUiYfxXAt02gtaARqjJCvekwd9j1fMnY6n5x"
-          crossorigin="anonymous"></script>
+></script>
 
+    <script>if (localStorage.getItem('accessToken')) document.documentElement.classList.add('has-session');</script>
     {% block head %}{% endblock %}
 </head>
 <body class="min-h-screen flex flex-col" x-data="authApp()">
@@ -36,44 +39,35 @@
     <nav class="navbar bg-base-100 shadow-sm">
       <div class="container mx-auto px-4 flex items-center">
         <div class="navbar-start">
-            <div class="dropdown">
-                <div tabindex="0" role="button" class="btn btn-ghost lg:hidden" aria-label="Abrir menú">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h8m-8 6h16" />
-                    </svg>
-                </div>
-                <ul tabindex="0" class="menu menu-sm dropdown-content mt-3 z-[1] p-2 shadow bg-base-100 rounded-box w-52">
-                    <li><a href="{{ url_for('main') }}" {% if cur == home_path %}class="menu-active" aria-current="page"{% endif %}>Inicio</a></li>
-{% set projects_path = url_for('projects_page').path %}
-                    <li x-show="isAuthenticated" x-cloak><a href="{{ url_for('projects_page') }}" {% if cur.startswith(projects_path) %}class="menu-active" aria-current="page"{% endif %}>Proyectos</a></li>
-                </ul>
-            </div>
             <a href="{{ url_for('main') }}" class="btn btn-ghost text-xl gap-1 px-2">
-                <span class="text-2xl shrink-0" aria-hidden="true">🎙️</span>
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 shrink-0 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM19 11a7 7 0 0 1-14 0M12 18v3M8 21h8"/></svg>
                 Colecta
             </a>
         </div>
 
-        <div class="navbar-center hidden lg:flex">
+        {% set projects_path = url_for('projects_page').path %}
+        {# Logged out there is only one page: no navigation to show. #}
+        <nav class="navbar-center hidden lg:flex" aria-label="Principal" x-show="isAuthenticated" x-cloak>
             <ul class="menu menu-horizontal px-1">
                 <li><a href="{{ url_for('main') }}" {% if cur == home_path %}class="menu-active" aria-current="page"{% endif %}>Inicio</a></li>
-{% set projects_path = url_for('projects_page').path %}
-                    <li x-show="isAuthenticated" x-cloak><a href="{{ url_for('projects_page') }}" {% if cur.startswith(projects_path) %}class="menu-active" aria-current="page"{% endif %}>Proyectos</a></li>
+                <li><a href="{{ url_for('projects_page') }}" {% if cur.startswith(projects_path) %}class="menu-active" aria-current="page"{% endif %}>Proyectos</a></li>
             </ul>
-        </div>
+        </nav>
 
         <!-- Auth Section -->
         <div class="navbar-end">
             
-            <!-- Login Button (not authenticated) -->
-            <template x-if="!isAuthenticated">
-                <button class="btn btn-primary" @click="showLoginModal = true">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <!-- Login button: plain markup so it is there before the scripts load -->
+            <a href="#entrar" class="btn btn-primary c-public" x-show="!isAuthenticated && !authPending">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1" />
                     </svg>
                     Entrar
-                </button>
-            </template>
+            </a>
+
+            <!-- On phones the only destination stays visible, not behind a menu -->
+            <a href="{{ url_for('projects_page') }}" class="btn c-quiet c-tall lg:hidden" x-show="isAuthenticated" x-cloak
+               {% if cur.startswith(projects_path) %}aria-current="page"{% endif %}>Proyectos</a>
 
             <!-- User Menu (authenticated) -->
             <template x-if="isAuthenticated">
@@ -111,7 +105,7 @@
         {% block general_content %} {% endblock %}
 
         <!-- Public Content (not authenticated) -->
-        <div x-show="!isAuthenticated && !authPending" x-cloak x-transition:enter="fade-enter">
+        <div class="c-public" x-show="!isAuthenticated && !authPending" x-transition:enter="fade-enter">
             {% block notlogged_content %} {% endblock %}
         </div>
 
@@ -153,47 +147,55 @@
     </main>
 
     <!-- Login Modal -->
-    <dialog x-ref="loginModal" 
-            class="modal" 
-            :class="{ 'modal-open': showLoginModal }"
+    <dialog x-ref="loginModal"
+            class="modal"
+            aria-labelledby="login-title"
+            x-effect="showLoginModal ? ($el.open || $el.showModal()) : ($el.open && $el.close())"
+            @close="showLoginModal && closeLoginModal()"
             @click.self="closeLoginModal()">
         <div class="modal-box">
-            <h2 class="font-bold text-lg flex items-center gap-2">
+            <h2 id="login-title" class="font-bold text-lg flex items-center gap-2">
                 <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
                 </svg>
                 Entrar
             </h2>
-            <p class="py-2 text-base-content/60">Ingresa tu usuario y contraseña para entrar</p>
+            <p class="py-2 c-muted">Escribe el usuario y la contraseña que te dieron.</p>
             
             <form @submit.prevent="handleLogin()">
                 <div class="form-control w-full">
-                    <label class="label">
-                        <span class="label-text font-medium">Usuario</span>
+                    <label class="label" for="login-user">
+                        <span class="label-text font-medium">Usuario o correo</span>
                     </label>
-                    <input type="text" 
+                    <input type="text" id="login-user"
                            x-model="loginForm.username"
-                           placeholder="Teclea tu usuario" 
+                           autocapitalize="none" spellcheck="false"
+                           autofocus
                            class="input input-bordered w-full" 
                            autocomplete="username"
                            required />
                 </div>
                 
                 <div class="form-control w-full mt-4">
-                    <label class="label">
+                    <label class="label" for="login-pass">
                         <span class="label-text font-medium">Contraseña</span>
                     </label>
-                    <input type="password" 
-                           x-model="loginForm.password"
-                           placeholder="Teclea tu contraseña" 
-                           class="input input-bordered w-full" 
-                           autocomplete="current-password"
-                           required />
+                    <div class="flex gap-2" x-data="{ shown: false }">
+                        <input :type="shown ? 'text' : 'password'" type="password" id="login-pass"
+                               x-model="loginForm.password"
+                               class="input input-bordered w-full"
+                               autocomplete="current-password"
+                               required />
+                        <button type="button" class="btn c-quiet" @click="shown = !shown"
+                                :aria-pressed="shown" aria-controls="login-pass"
+                                x-text="shown ? 'Ocultar' : 'Mostrar'">Mostrar</button>
+                    </div>
                 </div>
+                <p class="text-sm c-muted mt-4">¿No tienes usuario o olvidaste tu contraseña? Pídelo a quien coordina tu proyecto.</p>
                 
                 <!-- Error message -->
                 <div x-show="loginError" x-cloak class="mt-4">
-                    <div class="alert alert-error">
+                    <div role="alert" class="alert alert-error">
                         <svg xmlns="http://www.w3.org/2000/svg" class="stroke-current shrink-0 h-6 w-6" fill="none" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z" />
                         </svg>
@@ -371,6 +373,18 @@
                             this.showLoadError(event.detail.target, event.detail.xhr.status, event.detail.xhr, event.detail.requestConfig?.verb);
                         }
                     });
+                    // hx-confirm uses the styled confirm modal instead of window.confirm().
+                    document.addEventListener('htmx:confirm', (event) => {
+                        if (!event.detail.question) return;
+                        event.preventDefault();
+                        const elt = event.detail.elt;
+                        document.dispatchEvent(new CustomEvent('openConfirmModal', { detail: {
+                            title: elt.dataset.confirmTitle || 'Confirmar',
+                            message: event.detail.question,
+                            confirmLabel: elt.dataset.confirmLabel || 'Sí, continuar',
+                            run: () => event.detail.issueRequest(true),
+                        } }));
+                    });
                     document.addEventListener('htmx:sendError', (event) => {
                         this.showLoadError(event.detail.target, 0);
                     });
@@ -379,6 +393,8 @@
                     document.addEventListener('htmx:afterOnLoad', (event) => {
                         if (event.detail.target?.id === 'protected-content') {
                             this.protectedLoaded = true;
+                            // Content arrives after the browser looked for #anchors: jump now.
+                            if (location.hash.length > 1) document.getElementById(location.hash.slice(1))?.scrollIntoView();
                         }
                     });
                 },
@@ -391,7 +407,7 @@
                             ? detail
                             : !status
                                 ? 'Sin conexión con el servidor. Inténtalo otra vez.'
-                                : `No se pudo completar la acción (error ${status}).`, 'error');
+                                : 'No se pudo completar la acción. Inténtalo otra vez en un momento.', 'error');
                         return;
                     }
                     this.protectedLoading = false;
@@ -405,7 +421,7 @@
                                 ? (page.notFound || 'No encontramos este contenido; puede que se haya movido o borrado.')
                                 : status >= 500
                                     ? 'El servidor tuvo un problema al cargar esto. Inténtalo otra vez en un momento.'
-                                    : `No pudimos cargar el contenido (error ${status}).`;
+                                    : 'No pudimos cargar el contenido. Inténtalo otra vez.';
                     const retry = "document.dispatchEvent(new Event('reload-protected'))";
                     target.innerHTML = `
                         <div role="alert" class="alert alert-error max-w-4xl mx-auto">
@@ -478,7 +494,7 @@
                 
                 async handleLogin() {
                     if (!this.loginForm.username || !this.loginForm.password) {
-                        this.loginError = 'Por favor complete todos los campos';
+                        this.loginError = 'Escribe tu usuario y tu contraseña.';
                         return;
                     }
 
@@ -505,10 +521,12 @@
                             if (resuming) this.loadProtectedContent();
                             this.showToast('¡Inicio de sesión exitoso!', 'success');
                         } else {
-                            this.loginError = data.detail || 'Error al iniciar sesión';
+                            this.loginError = data.detail || 'No se pudo entrar. Revisa tu usuario y tu contraseña.';
+                            // Usually a mistyped password: put the cursor back there, ready to retype.
+                            this.$nextTick(() => document.getElementById('login-pass')?.select());
                         }
                     } catch (e) {
-                        this.loginError = 'Error de conexión. Intente nuevamente.';
+                        this.loginError = 'Sin conexión con el servidor. Inténtalo otra vez.';
                     } finally {
                         this.loginLoading = false;
                     }
@@ -578,6 +596,7 @@
                 },
                
                 setAuth(name, username, accessToken, role) {
+                    document.documentElement.classList.add('has-session');
                     this.name = name;
                     this.username = username;
                     this.role = role;
@@ -600,6 +619,7 @@
                     localStorage.removeItem('accessToken');
                     localStorage.removeItem('username');
                     localStorage.removeItem('name');
+                    document.documentElement.classList.remove('has-session');
                 }, 
                  
                 onSessionModalClosed() {

@@ -5,34 +5,59 @@
     {% if projects %}
     <ul class="border border-base-300 rounded-box divide-y divide-base-300 mb-8">
         {% for p in projects %}
+        {% set total = texts.get(p.id, 0) %}
+        {% set s = status.get(p.id, {}) %}
+        {% set pending = s.get('pending', 0) %}
         <li>
-            <a href="{{ url_for('project_page', project_id=p.id) }}" class="block px-4 py-4 hover:bg-base-200">
-                <div class="font-semibold">{{ p.name }}</div>
-                {% if p.description %}<div class="text-sm opacity-70">{{ p.description }}</div>{% endif %}
+            <a href="{{ url_for('project_page', project_id=p.id) }}" class="flex flex-wrap items-center gap-3 px-4 py-4 hover:bg-base-200">
+                <div class="flex-1 min-w-0">
+                    <div class="font-semibold">{{ p.name }}</div>
+                    {% if p.description %}<div class="text-sm c-muted">{{ p.description }}</div>{% endif %}
+                    <div class="text-sm mt-1">
+                    {% if role == 'user' %}
+                        {% set done = s.values() | sum %}
+                        Grabaste {{ done }} de {{ total }}
+                        {%- if s.get('rejected') %} · <span class="text-error">{{ s.rejected }} por grabar otra vez</span>{% endif %}
+                    {% elif role == 'reviewer' %}
+                        {{ pending }} {{ 'grabación' if pending == 1 else 'grabaciones' }} por revisar
+                    {% else %}
+                        {{ total }} {{ 'texto' if total == 1 else 'textos' }} · {{ pending }} por revisar · {{ s.get('approved', 0) }} aprobadas
+                    {% endif %}
+                    </div>
+                </div>
+                <span class="btn btn-primary btn-sm" aria-hidden="true">
+                    {%- if role == 'user' -%}{{ 'Grabar' if (s.values() | sum) < total or s.get('rejected') else 'Ver' }}
+                    {%- elif role == 'reviewer' -%}{{ 'Revisar' if pending else 'Ver' }}
+                    {%- else -%}Administrar{%- endif -%}
+                </span>
             </a>
         </li>
         {% endfor %}
     </ul>
     {% else %}
-    <p class="mb-8 opacity-70">
+    <p class="mb-8 c-muted">
         {% if can_create %}Aún no tienes proyectos. Crea el primero abajo.
         {% else %}Aún no perteneces a ningún proyecto. Quien administra el proyecto debe agregarte.{% endif %}
     </p>
     {% endif %}
 
     {% if can_create %}
-    <form hx-post="{{ url_for('create_project_htmx') }}" hx-target="#protected-content" hx-swap="innerHTML"
+    <form id="nuevo" hx-post="{{ url_for('create_project_htmx') }}" hx-target="#protected-content" hx-swap="innerHTML"
           class="card bg-base-200"><div class="card-body gap-4">
         <h2 class="card-title">Nuevo proyecto</h2>
-        <label class="form-control">
-            <span class="label-text mb-1">Nombre</span>
-            <input name="name" required maxlength="200" class="input input-bordered w-full">
+        <label class="block">
+            <span class="label-text">Nombre</span>
+            <input name="name" required maxlength="200" class="input w-full mt-1">
         </label>
-        <label class="form-control">
-            <span class="label-text mb-1">Descripción (opcional)</span>
-            <textarea name="description" rows="2" class="textarea textarea-bordered w-full"></textarea>
+        <label class="block">
+            <span class="label-text">Descripción (opcional)</span>
+            <textarea name="description" rows="2" class="textarea w-full mt-1"></textarea>
         </label>
-        <div><button class="btn btn-primary">Crear proyecto</button></div>
+        <label class="block">
+            <span class="label-text">Código del idioma de los textos (opcional, p. ej. nah, zap, mix)</span>
+            <input name="language" maxlength="35" class="input w-full mt-1">
+        </label>
+        <div><button class="btn btn-primary c-tall">Crear proyecto</button></div>
     </div></form>
     {% endif %}
 </div>

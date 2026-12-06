@@ -1,86 +1,161 @@
-{% set statuses = {'pending': 'por revisar', 'approved': 'aprobadas', 'rejected': 'rechazadas'} %}
+{% set statuses = {'pending': 'por revisar', 'approved': 'aprobadas', 'rejected': 'por grabar otra vez'} %}
+{% set detail_target = 'hx-target="#protected-content" hx-swap="innerHTML"' %}
 <div class="max-w-4xl mx-auto space-y-8">
-    <div>
+    <header>
         <a href="{{ url_for('projects_page') }}" class="link text-sm">← Proyectos</a>
         <h1 class="text-2xl font-bold mt-2">{{ project.name }}</h1>
-        {% if project.description %}<p class="opacity-70">{{ project.description }}</p>{% endif %}
-    </div>
+        {% if project.description %}<p class="c-muted">{{ project.description }}</p>{% endif %}
+    </header>
     {% include "projects/_alerts.html" %}
 
+    {# ─── Preview: nothing is added until the manager confirms ─── #}
+    {% if preview %}
+    <section class="card border c-wash" aria-labelledby="preview-title">
+        <div class="card-body gap-4">
+            <h2 id="preview-title" class="text-lg font-semibold">
+                {% if preview.new %}¿Agregar {{ preview.new }} {{ 'texto' if preview.new == 1 else 'textos' }}?{% else %}No hay textos nuevos{% endif %}
+            </h2>
+            {% if preview.skipped %}<p class="c-muted">Se omiten {{ preview.skipped }} con un id que ya existe en el proyecto.</p>{% endif %}
+            {% if preview.sample %}
+            <div class="overflow-x-auto"><table class="table table-sm">
+                <thead><tr><th>Id</th><th>Texto</th></tr></thead>
+                <tbody>{% for key, content in preview.sample %}<tr><td class="font-mono whitespace-nowrap">{{ key }}</td><td{% if project.language %} lang="{{ project.language }}"{% endif %}>{{ content }}</td></tr>{% endfor %}</tbody>
+            </table></div>
+            {% if preview.new > preview.sample | length %}<p class="text-sm c-muted">Y {{ preview.new - preview.sample | length }} más.</p>{% endif %}
+            {% endif %}
+            <form hx-post="{{ url_for('upload_texts_htmx', project_id=project.id) }}" {{ detail_target | safe }}
+                  class="flex flex-wrap gap-3">
+                <input type="hidden" name="kind" value="{{ preview.kind }}">
+                {% if preview.filename %}<input type="hidden" name="filename" value="{{ preview.filename }}">{% endif %}
+                <input type="hidden" name="raw" value="{{ preview.raw }}">
+                <input type="hidden" name="confirm" value="1">
+                {% if preview.new %}<button class="btn btn-primary c-tall">Sí, agregar</button>{% endif %}
+                <button type="button" class="btn c-quiet c-tall" onclick="document.dispatchEvent(new Event('reload-protected'))">Cancelar</button>
+            </form>
+        </div>
+    </section>
+    {% endif %}
+
+    {# ─── Upload texts ─── #}
+    <section x-data="{ kind: 'txt', fileName: '' }" aria-labelledby="upload-title">
+        <h2 id="upload-title" class="text-lg font-semibold mb-3">Agregar textos</h2>
+        <form hx-post="{{ url_for('upload_texts_htmx', project_id=project.id) }}" hx-encoding="multipart/form-data"
+              {{ detail_target | safe }} class="card bg-base-200"><div class="card-body gap-4">
+            <div role="radiogroup" aria-label="Formato" class="join">
+                <label class="join-item btn btn-sm" :class="kind === 'txt' && 'btn-active'"><input type="radio" name="kind" value="txt" x-model="kind" class="sr-only">Archivo .txt</label>
+                <label class="join-item btn btn-sm" :class="kind === 'csv' && 'btn-active'"><input type="radio" name="kind" value="csv" x-model="kind" class="sr-only">Archivo .csv</label>
+                <label class="join-item btn btn-sm" :class="kind === 'paste' && 'btn-active'"><input type="radio" name="kind" value="paste" x-model="kind" class="sr-only">Pegar</label>
+            </div>
+            <p class="text-sm c-muted" x-show="kind === 'txt'">Un texto por línea. Cada id se forma con el nombre del archivo y un número (<code>archivo_0001</code>); al subir otra vez el mismo archivo se omiten los que ya existen.</p>
+            <p class="text-sm c-muted" x-show="kind === 'csv'" x-cloak>Dos columnas: <code>id,text</code> (la fila de encabezado es opcional).</p>
+            <p class="text-sm c-muted" x-show="kind === 'paste'" x-cloak>Un texto por línea. Cada id se forma con la fecha de hoy y un número (<code>AAAAMMDD_0001</code>).</p>
+            <div class="flex flex-wrap items-center gap-3" x-show="kind !== 'paste'">
+                <label class="btn c-quiet c-tall">
+                    Elegir archivo
+                    <input type="file" name="file" class="sr-only" :disabled="kind === 'paste'"
+                           :accept="kind === 'csv' ? '.csv,text/csv' : '.txt,text/plain'"
+                           @change="fileName = $event.target.files[0]?.name || ''">
+                </label>
+                <span class="text-sm c-muted" x-text="fileName || 'Ningún archivo elegido'"></span>
+            </div>
+            <textarea name="pasted" rows="6" x-show="kind === 'paste'" x-cloak :disabled="kind !== 'paste'"
+                      aria-label="Textos, uno por línea" class="textarea w-full"></textarea>
+            <div><button class="btn btn-primary c-tall">Ver antes de agregar</button></div>
+        </div></form>
+    </section>
+
     {# ─── Members and progress ─── #}
-    <section>
-        <h2 class="text-lg font-semibold mb-3">Miembros</h2>
+    <section aria-labelledby="members-title">
+        <h2 id="members-title" class="text-lg font-semibold mb-3">Miembros</h2>
         {% if members %}
         <div class="overflow-x-auto mb-4"><table class="table">
-            <thead><tr><th>Usuario</th><th>Rol</th><th>Grabaciones (de {{ total }})</th><th></th></tr></thead>
+            <thead><tr><th>Nombre</th><th>Rol</th><th>Grabaciones (de {{ total }})</th><th><span class="sr-only">Acciones</span></th></tr></thead>
             <tbody>
             {% for m in members %}
             {% set p = progress.get(m.id, {}) %}
             <tr>
-                <td>{{ m.name }} <span class="opacity-60">({{ m.username }})</span></td>
-                <td>{{ 'revisor' if m.role.value == 'reviewer' else 'usuario' }}</td>
+                <td>{{ m.name }} <span class="c-muted">({{ m.username }})</span></td>
+                <td>{{ role_label.get(m.role, m.role.value) }}</td>
                 <td>{% if m.role.value == 'user' %}
                     {% for key, label in statuses.items() %}{{ p.get(key, 0) }} {{ label }}{% if not loop.last %} · {% endif %}{% endfor %}
                 {% endif %}</td>
                 <td class="text-right">
-                    <button class="btn btn-ghost btn-xs text-error"
+                    <button class="btn btn-ghost btn-sm text-error"
                             hx-post="{{ url_for('remove_member_htmx', project_id=project.id, user_id=m.id) }}"
-                            hx-target="#protected-content" hx-swap="innerHTML"
-                            hx-confirm="¿Quitar a {{ m.username }} del proyecto? Sus grabaciones se conservan.">Quitar</button>
+                            {{ detail_target | safe }}
+                            data-confirm-title="¿Quitar del proyecto?" data-confirm-label="Quitar"
+                            hx-confirm="Se quitará a {{ m.name }} del proyecto. Sus grabaciones se conservan.">Quitar</button>
                 </td>
             </tr>
             {% endfor %}
             </tbody>
         </table></div>
         {% else %}
-        <p class="opacity-70 mb-4">Agrega usuarios para que graben y revisores para que revisen.</p>
+        <p class="c-muted mb-4">Agrega grabadores(as) para que graben y revisores(as) para que revisen.</p>
         {% endif %}
-        <form hx-post="{{ url_for('add_member_htmx', project_id=project.id) }}" hx-target="#protected-content"
-              hx-swap="innerHTML" class="flex gap-2 items-end">
-            <label class="form-control flex-1">
-                <span class="label-text mb-1">Agregar por nombre de usuario</span>
-                <input name="username" required list="member-candidates" autocomplete="off" class="input input-bordered w-full">
-            </label>
-            <datalist id="member-candidates">
-                {% for u in candidates %}<option value="{{ u.username }}">{{ u.name }} · {{ u.role.value }}</option>{% endfor %}
-            </datalist>
-            <button class="btn">Agregar</button>
-        </form>
-    </section>
 
-    {# ─── Upload texts ─── #}
-    <section x-data="{ kind: 'txt' }">
-        <h2 class="text-lg font-semibold mb-3">Agregar textos</h2>
-        <form hx-post="{{ url_for('upload_texts_htmx', project_id=project.id) }}" hx-encoding="multipart/form-data"
-              hx-target="#protected-content" hx-swap="innerHTML" class="card bg-base-200"><div class="card-body gap-4">
-            <div role="radiogroup" aria-label="Formato" class="join">
-                <label class="join-item btn btn-sm" :class="kind === 'txt' && 'btn-active'"><input type="radio" name="kind" value="txt" x-model="kind" class="sr-only">Archivo .txt</label>
-                <label class="join-item btn btn-sm" :class="kind === 'csv' && 'btn-active'"><input type="radio" name="kind" value="csv" x-model="kind" class="sr-only">Archivo .csv</label>
-                <label class="join-item btn btn-sm" :class="kind === 'paste' && 'btn-active'"><input type="radio" name="kind" value="paste" x-model="kind" class="sr-only">Pegar</label>
-            </div>
-            <p class="text-sm opacity-70" x-show="kind === 'txt'">Un texto por línea. Cada id se forma con el nombre del archivo y un número (<code>archivo_0001</code>); al subir otra vez el mismo archivo se omiten los que ya existen.</p>
-            <p class="text-sm opacity-70" x-show="kind === 'csv'" x-cloak>Dos columnas: <code>id,text</code> (la fila de encabezado es opcional).</p>
-            <p class="text-sm opacity-70" x-show="kind === 'paste'" x-cloak>Un texto por línea. Cada id se forma con la fecha de hoy y un número (<code>AAAAMMDD_0001</code>).</p>
-            <input type="file" name="file" x-show="kind !== 'paste'" :disabled="kind === 'paste'"
-                   :accept="kind === 'csv' ? '.csv,text/csv' : '.txt,text/plain'" aria-label="Archivo de textos"
-                   class="file-input file-input-bordered w-full">
-            <textarea name="pasted" rows="6" x-show="kind === 'paste'" x-cloak :disabled="kind !== 'paste'"
-                      aria-label="Textos, uno por línea" class="textarea textarea-bordered w-full"></textarea>
-            <div><button class="btn btn-primary">Agregar textos</button></div>
-        </div></form>
+        {% if candidates %}
+        <form hx-post="{{ url_for('add_member_htmx', project_id=project.id) }}" {{ detail_target | safe }}>
+            <fieldset>
+                <legend class="font-semibold mb-2">Agregar personas</legend>
+                <div class="c-scroll border border-base-300 rounded-box divide-y divide-base-300">
+                    {% for role, label in [('user', 'Grabadores(as)'), ('reviewer', 'Revisores(as)')] %}
+                    {% set group = candidates | selectattr('role.value', 'equalto', role) | list %}
+                    {% if group %}
+                    <div class="px-4 py-2 text-sm font-semibold bg-base-200">{{ label }}</div>
+                    {% for u in group %}
+                    <label class="flex items-center gap-3 px-4 py-2 c-tall">
+                        <input type="checkbox" name="username" value="{{ u.username }}" class="c-check">
+                        <span>{{ u.name }} <span class="c-muted">({{ u.username }})</span></span>
+                    </label>
+                    {% endfor %}
+                    {% endif %}
+                    {% endfor %}
+                </div>
+            </fieldset>
+            <button class="btn btn-primary c-tall mt-4">Agregar a las personas elegidas</button>
+        </form>
+        {% else %}
+        <p class="text-sm c-muted">No hay más cuentas para agregar. Pide a quien administra Colecta que cree las cuentas que faltan.</p>
+        {% endif %}
     </section>
 
     {# ─── Texts ─── #}
-    <section>
-        <h2 class="text-lg font-semibold mb-3">Textos ({{ total }})</h2>
+    <section aria-labelledby="texts-title">
+        <h2 id="texts-title" class="text-lg font-semibold mb-3">Textos ({{ total }})</h2>
         {% if texts %}
         <div class="overflow-x-auto"><table class="table table-sm">
-            <thead><tr><th>Id</th><th>Texto</th></tr></thead>
-            <tbody>{% for t in texts %}<tr><td class="font-mono whitespace-nowrap">{{ t.key }}</td><td>{{ t.content }}</td></tr>{% endfor %}</tbody>
+            <thead><tr><th>Id</th><th>Texto</th><th><span class="sr-only">Acciones</span></th></tr></thead>
+            <tbody>{% for t in texts %}<tr>
+                <td class="font-mono whitespace-nowrap">{{ t.key }}</td>
+                <td{% if project.language %} lang="{{ project.language }}"{% endif %}>{{ t.content }}</td>
+                <td class="text-right">{% if t.id not in recorded %}
+                    <button class="btn btn-ghost btn-xs text-error"
+                            hx-post="{{ url_for('delete_text_htmx', project_id=project.id, text_id=t.id) }}"
+                            {{ detail_target | safe }}
+                            data-confirm-title="¿Borrar este texto?" data-confirm-label="Borrar"
+                            hx-confirm="Se borrará «{{ t.content | truncate(60) }}». Nadie lo ha grabado todavía.">Borrar</button>
+                {% endif %}</td>
+            </tr>{% endfor %}</tbody>
         </table></div>
-        {% if total > texts | length %}<p class="text-sm opacity-70 mt-2">Se muestran los primeros {{ texts | length }}.</p>{% endif %}
+        {% if total > texts | length %}<p class="text-sm c-muted mt-2">Se muestran los primeros {{ texts | length }}.</p>{% endif %}
         {% else %}
-        <p class="opacity-70">Todavía no hay textos.</p>
+        <p class="c-muted">Todavía no hay textos.</p>
         {% endif %}
+    </section>
+
+    {# ─── Settings ─── #}
+    <section aria-labelledby="language-title">
+        <h2 id="language-title" class="text-lg font-semibold mb-3">Idioma de los textos</h2>
+        <form hx-post="{{ url_for('set_language_htmx', project_id=project.id) }}" {{ detail_target | safe }}
+              class="flex flex-wrap gap-2 items-end">
+            <label class="flex-1">
+                <span class="label-text">Código del idioma (opcional)</span>
+                <input name="language" value="{{ project.language or '' }}" maxlength="35" placeholder="p. ej. nah, zap, mix"
+                       class="input w-full mt-1">
+            </label>
+            <button class="btn c-quiet c-tall">Guardar</button>
+        </form>
+        <p class="text-sm c-muted mt-2">Así el navegador y los lectores de pantalla no leen los textos como si fueran español.</p>
     </section>
 </div>

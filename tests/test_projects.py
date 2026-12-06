@@ -67,17 +67,31 @@ def test_project_flow():
         pid = s.scalars(select(Project.id).where(Project.name == "Voces")).one()
     base = f"/api/v1/projects/{pid}"
 
-    # Texts: a .txt twice (second time all skipped), then a paste
-    for _ in range(2):
-        r = client.post(
-            f"{base}/texts",
-            data={"kind": "txt"},
-            files={"file": ("frases.txt", b"uno\ndos\n", "text/plain")},
-            headers=pm,
-        )
+    # Texts: first a preview (nothing added), then confirmed from the preview's raw
+    r = client.post(
+        f"{base}/texts",
+        data={"kind": "txt"},
+        files={"file": ("frases.txt", b"uno\ndos\n", "text/plain")},
+        headers=pm,
+    )
+    assert "¿Agregar 2 textos?" in r.text
+    with get_db_ctx() as s:
+        assert not s.scalars(select(ProjectText)).all()
+    confirm = {
+        "kind": "txt",
+        "filename": "frases.txt",
+        "raw": "uno\ndos\n",
+        "confirm": "1",
+    }
+    for _ in range(2):  # second time all skipped
+        r = client.post(f"{base}/texts", data=confirm, headers=pm)
         assert r.status_code == 200
     assert "Se omitieron 2" in r.text
-    client.post(f"{base}/texts", data={"kind": "paste", "pasted": "tres"}, headers=pm)
+    client.post(
+        f"{base}/texts",
+        data={"kind": "paste", "pasted": "tres", "confirm": "1"},
+        headers=pm,
+    )
     with get_db_ctx() as s:
         keys = s.scalars(
             select(ProjectText.key)
@@ -89,8 +103,11 @@ def test_project_flow():
         ).one()
     assert keys[:2] == ["frases_0001", "frases_0002"] and len(keys) == 3
 
-    for name in ("trec", "trev"):
-        client.post(f"{base}/members", data={"username": name}, headers=pm)
+    # Several members in one go; a manager can't be added
+    r = client.post(
+        f"{base}/members", data={"username": ["trec", "trev", "tpm"]}, headers=pm
+    )
+    assert "Se agregó a: trec, trev." in r.text and "no es grabador(a)" in r.text
     assert client.post(base, headers=outsider).status_code == 403
 
     # The user records; bad formats are refused
@@ -137,6 +154,21 @@ def test_project_flow():
         ).status_code
         == 403
     )
+    # A rejection needs a reason, so the user knows what to change
+    r = client.post(
+        review, data={"decision": "rejected", "version": _version()}, headers=reviewer
+    )
+    assert "elige o escribe el motivo" in r.text and _rec()[1] == "pending"
+    r = client.post(
+        review,
+        data={"decision": "rejected", "reason": "Se corta", "version": _version()},
+        headers=reviewer,
+    )
+    assert "review-done" in r.headers["hx-trigger"] and _rec()[1] == "rejected"
+    # Undo puts it back in the queue
+    undo = f"/api/v1/projects/recordings/{rec_id}/undo"
+    assert "Decisión deshecha" in client.post(undo, headers=reviewer).text
+    assert _rec()[1:3] == ("pending", None)
     client.post(
         review,
         data={"decision": "rejected", "comment": "ruido", "version": _version()},
@@ -161,6 +193,8 @@ def test_project_flow():
         review, data={"decision": "approved", "version": seen}, headers=reviewer
     )
     assert "La grabación cambió" in r.text and _rec()[1] == "pending"
+    # Nothing to undo on a take that was recorded again
+    assert "Ya no se puede deshacer" in client.post(undo, headers=reviewer).text
 
     # Approved is final
     client.post(
@@ -173,6 +207,34 @@ def test_project_flow():
         ).status_code
         == 400
     )
+
+    # Texts nobody recorded can be deleted; recorded ones can't
+    with get_db_ctx() as s:
+        tres = s.scalars(
+            select(ProjectText.id).where(ProjectText.content == "tres")
+        ).one()
+    assert "Se borró" in client.post(f"{base}/texts/{tres}/delete", headers=pm).text
+    assert (
+        "ya lo grabó" in client.post(f"{base}/texts/{text_id}/delete", headers=pm).text
+    )
+
+    # Language: a code or nothing
+    assert (
+        "debe ser un código"
+        in client.post(
+            f"{base}/language", data={"language": "náhuatl"}, headers=pm
+        ).text
+    )
+    client.post(f"{base}/language", data={"language": "nah"}, headers=pm)
+    assert 'lang="nah"' in client.post(base, headers=rec_user).text
+
+    # The list says where each person stands
+    assert "Grabaste 1 de 2" in client.post("/api/v1/projects", headers=rec_user).text
+
+    # Home: each role's next step
+    assert "Sigue grabando" in client.post("/api/v1/home", headers=rec_user).text
+    assert "Estás al día" in client.post("/api/v1/home", headers=reviewer).text
+    assert "Crear proyecto" in client.post("/api/v1/home", headers=pm).text
 
     for page in ("/projects", f"/projects/{pid}"):
         assert client.get(page).status_code == 200

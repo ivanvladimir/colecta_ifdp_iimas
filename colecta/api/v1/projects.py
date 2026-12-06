@@ -1,7 +1,9 @@
 """Projects: managers upload texts and pick members, users record each text,
 reviewers approve or reject the recordings. HTMX fragments, like profile.py."""
 
+import json
 import os
+import re
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated
@@ -50,7 +52,31 @@ AUDIO_EXT = {
 }
 MAX_TEXT_UPLOAD_BYTES = 5 * 1024 * 1024
 TEXTS_SHOWN = 200
-REVIEW_BATCH = 20
+PREVIEW_SHOWN = 10
+# BCP 47, loosely: a 2-3 letter language plus optional subtags (nah, es-MX, zap-Latn)
+LANGUAGE_RE = re.compile(r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$")
+ROLE_LABEL = {UserRole.user: "grabador(a)", UserRole.reviewer: "revisor(a)"}
+
+
+def _language(raw: str | None) -> str | None:
+    """Normalized code, None when empty; ValueError when it isn't a code."""
+    code = (raw or "").strip()
+    if not code:
+        return None
+    if not LANGUAGE_RE.match(code):
+        raise ValueError(
+            "El idioma debe ser un código como nah, zap o es-MX (búscalo en Glottolog o ISO 639-3)."
+        )
+    return code
+
+
+# One-tap rejection reasons; the reviewer can also write their own.
+REJECT_REASONS = (
+    "Hay ruido de fondo",
+    "No se entiende",
+    "No coincide con el texto",
+    "Se corta",
+)
 
 
 async def _access(db: AsyncSession, project_id: int, user: dict) -> tuple[Project, str]:
@@ -84,7 +110,10 @@ def _render(
 # ─── List / create ──────────────────────────────────────────────────────────
 
 
-async def _render_list(request, db, ctx, user, error=None) -> HTMLResponse:
+async def project_summaries(db: AsyncSession, user: dict) -> dict:
+    """The user's projects with text counts and recording counts by status
+    (their own recordings for a recorder, everyone's otherwise). Shared by
+    the project list and the home page."""
     q = select(Project).order_by(Project.created_at.desc(), Project.id.desc())
     if user["role"] == UserRole.project_manager:
         q = q.where(Project.owner_id == user["id"])
@@ -92,12 +121,44 @@ async def _render_list(request, db, ctx, user, error=None) -> HTMLResponse:
         q = q.join(ProjectMember, ProjectMember.project_id == Project.id).where(
             ProjectMember.user_id == user["id"]
         )
+    projects = (await db.scalars(q)).all()
+    ids = [p.id for p in projects]
+    texts = dict(
+        (
+            await db.execute(
+                select(ProjectText.project_id, func.count())
+                .where(ProjectText.project_id.in_(ids))
+                .group_by(ProjectText.project_id)
+            )
+        ).all()
+    )
+    # What each person needs to know before opening a project
+    status: dict[int, dict[str, int]] = {}
+    rec_q = (
+        select(ProjectText.project_id, Recording.status, func.count())
+        .join(ProjectText, ProjectText.id == Recording.text_id)
+        .where(ProjectText.project_id.in_(ids))
+        .group_by(ProjectText.project_id, Recording.status)
+    )
+    if user["role"] == UserRole.user:
+        rec_q = rec_q.where(Recording.user_id == user["id"])
+    for pid, st, n in await db.execute(rec_q):
+        status.setdefault(pid, {})[st.value] = n
+    return {
+        "projects": projects,
+        "texts": texts,
+        "status": status,
+        "role": UserRole(user["role"]).value,
+        "can_create": user["role"] in (UserRole.project_manager, UserRole.admin),
+    }
+
+
+async def _render_list(request, db, ctx, user, error=None) -> HTMLResponse:
     return _render(
         ctx,
         request,
         "projects/list.html",
-        projects=(await db.scalars(q)).all(),
-        can_create=user["role"] in (UserRole.project_manager, UserRole.admin),
+        **await project_summaries(db, user),
         error=error,
     )
 
@@ -115,8 +176,13 @@ async def create_project_htmx(
     name: Annotated[str, Form()],
     user: Annotated[dict, Depends(get_current_manager)],
     description: Annotated[str | None, Form()] = None,
+    language: Annotated[str | None, Form()] = None,
 ):
     name = name.strip()
+    try:
+        code = _language(language)
+    except ValueError as e:
+        return await _render_list(request, db, ctx, user, error=str(e))
     if not name or len(name) > 200:
         return await _render_list(
             request,
@@ -130,6 +196,7 @@ async def create_project_htmx(
             name=name,
             owner_id=user["id"],
             description=(description or "").strip() or None,
+            language=code,
         )
     )
     await db.commit()
@@ -140,8 +207,19 @@ async def create_project_htmx(
 
 
 async def _render_detail(
-    request, db, ctx, user, project, access, message=None, error=None
+    request,
+    db,
+    ctx,
+    user,
+    project,
+    access,
+    message=None,
+    error=None,
+    current=None,
+    preview=None,
 ) -> HTMLResponse:
+    """`current`: in review, the recording to show first (e.g. after undo).
+    `preview`: in manage, texts parsed but not yet added."""
     common = {"project": project, "message": message, "error": error}
     pid = project.id
     total = await db.scalar(
@@ -186,6 +264,13 @@ async def _render_detail(
             )
             if u.id not in member_ids
         ]
+        recorded = set(
+            await db.scalars(
+                select(Recording.text_id)
+                .join(ProjectText, ProjectText.id == Recording.text_id)
+                .where(ProjectText.project_id == pid)
+            )
+        )
         return _render(
             ctx,
             request,
@@ -196,6 +281,9 @@ async def _render_detail(
             members=members,
             progress=progress,
             candidates=candidates,
+            recorded=recorded,
+            role_label=ROLE_LABEL,
+            preview=preview,
         )
 
     if access == "record":
@@ -242,8 +330,13 @@ async def _render_detail(
     pending_total = await db.scalar(
         select(func.count()).select_from(pending_q.subquery())
     )
+    # One at a time: the oldest, unless the reviewer is coming back to one.
     queue = (
-        await db.execute(pending_q.order_by(Recording.updated_at).limit(REVIEW_BATCH))
+        await db.execute(
+            pending_q.order_by(
+                Recording.id != (current or 0), Recording.updated_at
+            ).limit(1)
+        )
     ).all()
     return _render(
         ctx,
@@ -252,6 +345,7 @@ async def _render_detail(
         **common,
         queue=queue,
         pending_total=pending_total,
+        reasons=REJECT_REASONS,
     )
 
 
@@ -287,13 +381,23 @@ async def upload_texts_htmx(
     kind: Annotated[str, Form()],
     file: Annotated[UploadFile | None, File()] = None,
     pasted: Annotated[str | None, Form()] = None,
+    raw: Annotated[str | None, Form()] = None,
+    filename: Annotated[str | None, Form()] = None,
+    confirm: Annotated[str | None, Form()] = None,
 ):
+    """Without `confirm`, only shows what would be added; the preview sends
+    the parsed source back as `raw` (+ `filename`) with confirm=1."""
     project = await _manage(db, project_id, user)
 
     def fail(msg: str):
         return _render_detail(request, db, ctx, user, project, "manage", error=msg)
 
-    if kind == "paste":
+    if raw is not None:
+        if len(raw.encode()) > MAX_TEXT_UPLOAD_BYTES:
+            return await fail("El archivo pasa de 5 MB.")
+        if kind == "txt" and not filename:
+            raise BadRequestException("Falta el nombre del archivo.")
+    elif kind == "paste":
         raw = pasted or ""
     elif kind in ("txt", "csv"):
         if file is None or not file.filename:
@@ -305,6 +409,7 @@ async def upload_texts_htmx(
             raw = data.decode("utf-8-sig")
         except UnicodeDecodeError:
             return await fail("El archivo debe estar en UTF-8.")
+        filename = file.filename
     else:
         raise BadRequestException("Tipo de carga desconocido.")
 
@@ -315,7 +420,7 @@ async def upload_texts_htmx(
     )
     try:
         if kind == "txt":
-            pairs = parse_txt(file.filename, raw)  # type: ignore[union-attr]
+            pairs = parse_txt(filename, raw)  # type: ignore[arg-type]
         elif kind == "csv":
             pairs = parse_csv(raw)
         else:
@@ -329,12 +434,30 @@ async def upload_texts_htmx(
     if not pairs:
         return await fail("No se encontró ningún texto.")
 
+    new = [(k, t) for k, t in pairs if k not in existing]
+    if confirm != "1":
+        return await _render_detail(
+            request,
+            db,
+            ctx,
+            user,
+            project,
+            "manage",
+            preview={
+                "kind": kind,
+                "filename": filename,
+                "raw": raw,
+                "new": len(new),
+                "skipped": len(pairs) - len(new),
+                "sample": new[:PREVIEW_SHOWN],
+            },
+        )
+
     position = await db.scalar(
         select(func.coalesce(func.max(ProjectText.position), 0)).where(
             ProjectText.project_id == project_id
         )
     )
-    new = [(k, t) for k, t in pairs if k not in existing]
     for i, (key, content) in enumerate(new, position + 1):
         db.add(ProjectText(project_id=project_id, key=key, content=content, position=i))
     await db.commit()
@@ -354,29 +477,31 @@ async def add_member_htmx(
     db: Db,
     ctx: Ctx,
     user: CurrentUser,
-    username: Annotated[str, Form()],
+    username: Annotated[list[str] | None, Form()] = None,
 ):
     project = await _manage(db, project_id, user)
-    target = await db.scalar(
-        select(User).where(
-            User.username == username.strip(), User.is_deleted.is_(False)
+    added, errors = [], []
+    for name in dict.fromkeys(u.strip() for u in username or [] if u.strip()):
+        target = await db.scalar(
+            select(User).where(User.username == name, User.is_deleted.is_(False))
         )
-    )
-    error = message = None
-    if target is None:
-        error = f"No existe el usuario «{username.strip()}»."
-    elif target.role not in (UserRole.user, UserRole.reviewer):
-        error = "Solo se pueden agregar usuarios con rol user o reviewer."
-    elif await db.scalar(
-        select(ProjectMember.id).where(
-            ProjectMember.project_id == project_id, ProjectMember.user_id == target.id
-        )
-    ):
-        message = f"«{target.username}» ya es miembro."
-    else:
-        db.add(ProjectMember(project_id=project_id, user_id=target.id))
-        await db.commit()
-        message = f"Se agregó a «{target.username}»."
+        if target is None:
+            errors.append(f"No existe el usuario «{name}».")
+        elif target.role not in ROLE_LABEL:
+            errors.append(f"«{name}» no es grabador(a) ni revisor(a).")
+        elif not await db.scalar(
+            select(ProjectMember.id).where(
+                ProjectMember.project_id == project_id,
+                ProjectMember.user_id == target.id,
+            )
+        ):
+            db.add(ProjectMember(project_id=project_id, user_id=target.id))
+            added.append(target.name)
+    await db.commit()
+    if not added and not errors:
+        errors.append("Elige al menos una persona.")
+    message = f"Se agregó a: {', '.join(added)}." if added else None
+    error = " ".join(errors) or None
     return await _render_detail(
         request, db, ctx, user, project, "manage", message=message, error=error
     )
@@ -398,6 +523,49 @@ async def remove_member_htmx(
         await db.commit()
     return await _render_detail(
         request, db, ctx, user, project, "manage", message="Miembro quitado."
+    )
+
+
+@router.post("/{project_id}/texts/{text_id}/delete", response_class=HTMLResponse)
+async def delete_text_htmx(
+    project_id: int, text_id: int, request: Request, db: Db, ctx: Ctx, user: CurrentUser
+):
+    """Only texts nobody has recorded yet: recordings are the corpus."""
+    project = await _manage(db, project_id, user)
+    text = await db.get(ProjectText, text_id)
+    error = message = None
+    if text is None or text.project_id != project_id:
+        error = "Ese texto ya no existe."
+    elif await db.scalar(select(Recording.id).where(Recording.text_id == text_id)):
+        error = "No se puede borrar: alguien ya lo grabó."
+    else:
+        await db.delete(text)
+        await db.commit()
+        message = f"Se borró el texto {text.key}."
+    return await _render_detail(
+        request, db, ctx, user, project, "manage", message=message, error=error
+    )
+
+
+@router.post("/{project_id}/language", response_class=HTMLResponse)
+async def set_language_htmx(
+    project_id: int,
+    request: Request,
+    db: Db,
+    ctx: Ctx,
+    user: CurrentUser,
+    language: Annotated[str | None, Form()] = None,
+):
+    project = await _manage(db, project_id, user)
+    try:
+        project.language = _language(language)
+    except ValueError as e:
+        return await _render_detail(
+            request, db, ctx, user, project, "manage", error=str(e)
+        )
+    await db.commit()
+    return await _render_detail(
+        request, db, ctx, user, project, "manage", message="Idioma guardado."
     )
 
 
@@ -526,6 +694,7 @@ async def review_recording_htmx(
     decision: Annotated[RecordingStatus, Form()],
     version: Annotated[str, Form()],
     comment: Annotated[str | None, Form()] = None,
+    reason: Annotated[str | None, Form()] = None,
 ):
     rec = await db.get(Recording, recording_id)
     if rec is None:
@@ -546,10 +715,77 @@ async def review_recording_htmx(
             project,
             "review",
             error="La grabación cambió desde que cargaste la página: escúchala de nuevo.",
+            current=rec.id,
         )
+    comment = (comment or "").strip()
+    if decision == RecordingStatus.rejected:
+        # Whoever recorded needs to know what to change.
+        comment = ". ".join(x for x in ((reason or "").strip(), comment) if x)
+        if not comment:
+            return await _render_detail(
+                request,
+                db,
+                ctx,
+                user,
+                project,
+                "review",
+                error="Para rechazar, elige o escribe el motivo.",
+                current=rec.id,
+            )
     rec.status = decision
     rec.reviewer_id = user["id"]
-    rec.review_comment = (comment or "").strip()[:2000] or None
+    rec.review_comment = comment[:2000] or None
     rec.reviewed_at = datetime.now(UTC)
     await db.commit()
-    return await _render_detail(request, db, ctx, user, project, "review")
+    author = await db.get(User, rec.user_id)
+    snippet = text.content if len(text.content) <= 40 else text.content[:39] + "…"  # type: ignore[union-attr]
+    verb = "Aprobada" if decision == RecordingStatus.approved else "Rechazada"
+    response = await _render_detail(request, db, ctx, user, project, "review")
+    # Read by page.html: a toast naming the decision, with Deshacer.
+    response.headers["HX-Trigger"] = json.dumps(
+        {
+            "review-done": {
+                "message": f"{verb}: «{snippet}» de {author.name}",  # type: ignore[union-attr]
+                "undo": str(request.url_for("undo_review_htmx", recording_id=rec.id)),
+            }
+        }
+    )
+    return response
+
+
+@router.post("/recordings/{recording_id}/undo", response_class=HTMLResponse)
+async def undo_review_htmx(
+    recording_id: int, request: Request, db: Db, ctx: Ctx, user: CurrentUser
+):
+    """Back to pending, if this reviewer decided it and nothing changed since."""
+    rec = await db.get(Recording, recording_id)
+    if rec is None:
+        raise NotFoundException("Grabación no encontrada.")
+    text = await db.get(ProjectText, rec.text_id)
+    project, access = await _access(db, text.project_id, user)  # type: ignore[union-attr]
+    if access != "review":
+        raise ForbiddenException("Solo los revisores del proyecto pueden revisar.")
+    # A re-recorded take is pending again with no reviewer: nothing left to undo.
+    if rec.status == RecordingStatus.pending or rec.reviewer_id != user["id"]:
+        return await _render_detail(
+            request,
+            db,
+            ctx,
+            user,
+            project,
+            "review",
+            error="Ya no se puede deshacer: la grabación cambió.",
+        )
+    rec.status = RecordingStatus.pending
+    rec.reviewer_id = rec.review_comment = rec.reviewed_at = None
+    await db.commit()
+    return await _render_detail(
+        request,
+        db,
+        ctx,
+        user,
+        project,
+        "review",
+        message="Decisión deshecha: revísala otra vez.",
+        current=rec.id,
+    )

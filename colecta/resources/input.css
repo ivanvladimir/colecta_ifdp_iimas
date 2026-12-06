@@ -4,5 +4,50 @@
 @source not "../static/vendor";
 @plugin "@tailwindcss/typography";
 @plugin "./daisyui.mjs" {
-  themes: emerald --default;
+  themes: false;
+}
+/* Vibrant violet + pink + marigold; checked for WCAG AA (see PRODUCT.md). */
+@plugin "./daisyui-theme.mjs" {
+  name: "colecta";
+  default: true;
+  color-scheme: light;
+  --color-base-100: oklch(99% 0.006 300);
+  --color-base-200: oklch(95.5% 0.014 300);
+  --color-base-300: oklch(90% 0.025 300);
+  --color-base-content: oklch(27% 0.05 290);
+  --color-primary: oklch(52% 0.25 292);
+  --color-primary-content: oklch(100% 0 0);
+  --color-secondary: oklch(58% 0.24 355);
+  --color-secondary-content: oklch(100% 0 0);
+  --color-accent: oklch(80% 0.17 70);
+  --color-accent-content: oklch(28% 0.07 50);
+  --color-neutral: oklch(28% 0.06 290);
+  --color-neutral-content: oklch(97% 0.01 300);
+  --color-info: oklch(55% 0.17 245);
+  --color-info-content: oklch(100% 0 0);
+  --color-success: oklch(52% 0.15 155);
+  --color-success-content: oklch(100% 0 0);
+  --color-warning: oklch(82% 0.17 85);
+  --color-warning-content: oklch(30% 0.07 70);
+  --color-error: oklch(55% 0.22 25);
+  --color-error-content: oklch(100% 0 0);
+  --radius-selector: 1rem;
+  --radius-field: 0.5rem;
+  --radius-box: 1rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+::selection {
+  background-color: var(--color-secondary);
+  color: var(--color-secondary-content);
+}
+
+/* Active nav item in brand violet instead of DaisyUI's dark neutral. */
+.menu {
+  --menu-active-bg: var(--color-primary);
+  --menu-active-fg: var(--color-primary-content);
 }

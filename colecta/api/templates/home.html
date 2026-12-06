@@ -1,0 +1,93 @@
+{# Logged-in home: the next thing to do, per role. Data from projects.project_summaries(). #}
+{% set first_name = (user.name or user.username).split(' ')[0] %}
+<div class="max-w-3xl mx-auto space-y-6">
+    <h1 class="text-2xl font-bold">Hola, {{ first_name }}</h1>
+
+    {% if role in ('user', 'reviewer') %}
+    {# ─── Recorders and reviewers: one next task, then the rest ─── #}
+    {% set ns = namespace(next=None, rest=[]) %}
+    {% for p in projects %}
+        {% set s = status.get(p.id, {}) %}
+        {% set total = texts.get(p.id, 0) %}
+        {% set todo = (s.get('pending', 0)) if role == 'reviewer' else (total - (s.values() | sum) + s.get('rejected', 0)) %}
+        {% if todo > 0 %}
+            {% if ns.next is none %}{% set ns.next = (p, todo) %}{% else %}{% set ns.rest = ns.rest + [(p, todo)] %}{% endif %}
+        {% endif %}
+    {% endfor %}
+
+    {% if ns.next %}
+    {% set p, todo = ns.next %}
+    {% set s = status.get(p.id, {}) %}
+    {% set total = texts.get(p.id, 0) %}
+    <section class="card border c-wash" aria-labelledby="next-title">
+        <div class="card-body gap-4">
+            <p class="text-sm c-muted">Lo que sigue</p>
+            <h2 id="next-title" class="text-xl font-semibold">{{ p.name }}</h2>
+            {% if role == 'user' %}
+            {% set done = s.values() | sum - s.get('rejected', 0) %}
+            <div>
+                <div class="flex justify-between text-sm mb-1"><span>Grabados</span><span>{{ done }} de {{ total }}</span></div>
+                <progress class="progress progress-primary w-full" value="{{ done }}" max="{{ total }}" aria-label="Textos grabados"></progress>
+            </div>
+            {% if s.get('rejected') %}<p class="text-sm">Hay {{ s.rejected }} {{ 'texto' if s.rejected == 1 else 'textos' }} por grabar otra vez.</p>{% endif %}
+            <a href="{{ url_for('project_page', project_id=p.id) }}" class="btn btn-primary c-tall c-full">
+                {{ 'Empieza a grabar' if done == 0 and not s.get('rejected') else 'Sigue grabando' }}
+            </a>
+            {% else %}
+            <p>{{ todo }} {{ 'grabación' if todo == 1 else 'grabaciones' }} por revisar.</p>
+            <a href="{{ url_for('project_page', project_id=p.id) }}" class="btn btn-primary c-tall c-full">Revisar</a>
+            {% endif %}
+        </div>
+    </section>
+    {% else %}
+    <section class="card bg-base-200" aria-labelledby="done-title">
+        <div class="card-body items-center text-center gap-3">
+            <h2 id="done-title" class="text-xl font-semibold">Estás al día</h2>
+            <p class="c-muted">
+                {% if not projects %}Aún no perteneces a ningún proyecto. Quien coordina el proyecto debe agregarte.
+                {% elif role == 'user' %}Grabaste todos tus textos. Si alguna grabación se rechaza, aparecerá aquí.
+                {% else %}No hay grabaciones por revisar. Cuando alguien grabe, aparecerán aquí.{% endif %}
+            </p>
+        </div>
+    </section>
+    {% endif %}
+
+    {% if ns.rest %}
+    <section aria-labelledby="rest-title">
+        <h2 id="rest-title" class="font-semibold mb-2">También tienes pendiente</h2>
+        <ul class="border border-base-300 rounded-box divide-y divide-base-300">
+            {% for p, todo in ns.rest %}
+            <li><a href="{{ url_for('project_page', project_id=p.id) }}" class="flex items-center justify-between gap-3 px-4 py-3 hover:bg-base-200">
+                <span class="font-semibold">{{ p.name }}</span>
+                <span class="text-sm c-muted">{{ todo }} {{ ('por grabar' if role == 'user' else 'por revisar') }}</span>
+            </a></li>
+            {% endfor %}
+        </ul>
+    </section>
+    {% endif %}
+
+    {% else %}
+    {# ─── Managers and admins: their projects at a glance ─── #}
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 class="text-xl font-semibold">Tus proyectos</h2>
+        <a href="{{ url_for('projects_page') }}#nuevo" class="btn btn-primary c-tall">Crear proyecto</a>
+    </div>
+    {% if projects %}
+    <ul class="border border-base-300 rounded-box divide-y divide-base-300">
+        {% for p in projects %}
+        {% set s = status.get(p.id, {}) %}
+        {% set total = texts.get(p.id, 0) %}
+        <li><a href="{{ url_for('project_page', project_id=p.id) }}" class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 hover:bg-base-200">
+            <span>
+                <span class="font-semibold">{{ p.name }}</span><br>
+                <span class="text-sm c-muted">{{ total }} {{ 'texto' if total == 1 else 'textos' }} · {{ s.get('pending', 0) }} por revisar · {{ s.get('approved', 0) }} aprobadas</span>
+            </span>
+            {% if not total %}<span class="badge c-badge-accent">Falta agregar textos</span>{% endif %}
+        </a></li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <p class="c-muted">Aún no tienes proyectos. Crea el primero: agrega sus textos y elige quién graba y quién revisa.</p>
+    {% endif %}
+    {% endif %}
+</div>

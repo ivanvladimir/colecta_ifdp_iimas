@@ -33,7 +33,7 @@ colecta/
 ├── front/       # page routes and Jinja templates
 ├── admin/       # starlette-admin panel
 ├── models/ schemas/ crud/   # User, Project, ProjectText, Recording
-├── content/     # markdown pages (main_notlogged, main_protected)
+├── content/     # markdown pages (main_notlogged: the public home)
 └── main.py      # CLI entry point
 alembic/         # migrations
 tests/

@@ -1,4 +1,5 @@
 {# Driven by recordingSession() and $store.uploads in front/templates/projects/page.html #}
+{% set n = texts | length %}
 <div class="max-w-3xl mx-auto space-y-6"
      x-data='recordingSession({{ texts | tojson }})'
      @keydown.window="onKey($event)"
@@ -8,59 +9,111 @@
     <header>
         <a href="{{ url_for('projects_page') }}" class="link text-sm">← Proyectos</a>
         <h1 class="text-2xl font-bold mt-2">{{ project.name }}</h1>
-        {% if project.description %}<p class="opacity-70">{{ project.description }}</p>{% endif %}
+        {% if project.description %}<p class="c-muted">{{ project.description }}</p>{% endif %}
     </header>
     {% include "projects/_alerts.html" %}
 
     {% if texts %}
-    {# ─── Progress ─── #}
+    {# ─── First visit: how to record, before the browser asks for the microphone ─── #}
+    <section class="card bg-base-200" x-show="tipsOpen" x-cloak aria-labelledby="tips-title">
+        <div class="card-body gap-3">
+            <h2 id="tips-title" class="font-semibold text-lg">Antes de grabar</h2>
+            <ul class="list-disc list-inside c-stack-sm">
+                <li>Busca un lugar sin ruido.</li>
+                <li>Habla cerca del micrófono, con tu voz de siempre.</li>
+                <li>Lee el texto tal como está escrito.</li>
+                <li>La primera vez, el navegador te pedirá permiso para usar el micrófono: elige <strong>Permitir</strong>.</li>
+            </ul>
+            <div><button class="btn btn-primary c-tall" @click="closeTips()">Entendido</button></div>
+        </div>
+    </section>
+
+    {# ─── Progress and upload state ─── #}
     <div>
         <div class="flex justify-between text-sm mb-1">
             <span>Grabados</span>
-            <span><span x-text="doneCount"></span> de {{ texts | length }}</span>
+            <span><span x-text="doneCount"></span> de {{ n }}</span>
         </div>
-        <progress class="progress progress-primary w-full" value="0" :value="doneCount" max="{{ texts | length }}"></progress>
+        <progress class="progress progress-primary w-full" value="0" :value="doneCount" max="{{ n }}"
+                  aria-label="Textos grabados"></progress>
+        <div class="flex flex-wrap gap-2 mt-2 text-sm" x-show="$store.uploads.mine().length" x-cloak>
+            <span class="badge c-badge-accent" x-show="$store.uploads.count('waiting') + $store.uploads.count('sending')"
+                  x-text="`Por enviar: ${$store.uploads.count('waiting') + $store.uploads.count('sending')}`"></span>
+            <span class="badge badge-warning" x-show="!$store.uploads.online">Sin conexión: se enviarán al volver</span>
+            <span class="badge badge-error" x-show="$store.uploads.count('failed')"
+                  x-text="`${$store.uploads.count('failed')} sin enviar: grábalas otra vez`"></span>
+        </div>
     </div>
+
+    {# ─── Finished: a summary instead of the recording card ─── #}
+    <section class="card border c-wash" x-show="summary" x-cloak aria-labelledby="done-title">
+        <div class="card-body items-center text-center gap-4">
+            <h2 id="done-title" class="text-2xl font-bold">¡Terminaste!</h2>
+            <p>Grabaste los {{ n }} textos de este proyecto.</p>
+            <div class="flex flex-wrap justify-center gap-2">
+                <span class="badge c-badge-accent" x-show="countOf('queued')" x-text="`${countOf('queued')} por enviar`"></span>
+                <span class="badge badge-info" x-show="countOf('pending')" x-text="`${countOf('pending')} por revisar`"></span>
+                <span class="badge badge-success" x-show="countOf('approved')" x-text="`${countOf('approved')} aprobadas`"></span>
+            </div>
+            <p class="c-muted" x-show="countOf('queued')">Deja esta página abierta o vuelve después: se envían solas.</p>
+            <p class="c-muted">Si alguna grabación se rechaza, aparecerá aquí para que la grabes otra vez.</p>
+            <div class="flex flex-wrap justify-center gap-3">
+                <a href="{{ url_for('projects_page') }}" class="btn btn-primary c-tall">Volver a proyectos</a>
+                <button class="btn c-quiet c-tall" @click="browsing = true">Ver mis grabaciones</button>
+            </div>
+        </div>
+    </section>
 
     {# ─── Current text and controls ─── #}
     <template x-if="current">
-    <section class="card bg-base-100 border border-base-300 shadow-sm">
+    <section class="card border c-wash" x-show="!summary" aria-label="Texto para grabar">
         <div class="card-body gap-6">
             <div class="flex items-center justify-between gap-2 text-sm">
-                <button class="btn btn-ghost btn-sm" @click="goto(index - 1)" :disabled="index === 0 || state !== 'idle'" title="Flecha izquierda">← Anterior</button>
-                <span class="opacity-60">
-                    Texto <span x-text="index + 1"></span> de {{ texts | length }} ·
-                    <span class="font-mono" x-text="current.key"></span>
-                </span>
-                <button class="btn btn-ghost btn-sm" @click="goto(index + 1)" :disabled="index === texts.length - 1 || state !== 'idle'" title="Flecha derecha">Siguiente →</button>
+                <button class="btn btn-ghost c-tall" @click="goto(index - 1)" :disabled="index === 0 || state !== 'idle'"
+                        aria-label="Texto anterior">← Anterior</button>
+                <span class="c-muted whitespace-nowrap">Texto <span x-text="index + 1"></span> de {{ n }}</span>
+                <button class="btn btn-ghost c-tall" @click="goto(index + 1)" :disabled="index === texts.length - 1 || state !== 'idle'"
+                        aria-label="Texto siguiente">Siguiente →</button>
             </div>
 
-            <p class="text-3xl leading-relaxed text-center py-4" x-text="current.content" lang="es"></p>
+            <p class="text-3xl leading-relaxed text-center py-4" x-text="current.content"
+               {% if project.language %}lang="{{ project.language }}"{% endif %}></p>
 
             <template x-if="statusOf(current) === 'rejected'">
                 <div role="alert" class="alert alert-warning">
-                    <span>Tu grabación anterior fue rechazada<template x-if="current.comment"><span>: «<span x-text="current.comment"></span>»</span></template>. Grábala de nuevo.</span>
+                    <span>Hay que grabar este texto otra vez<template x-if="current.comment"><span>. Motivo: «<span x-text="current.comment"></span>»</span></template>.</span>
                 </div>
             </template>
-            <p class="text-center text-sm opacity-70" x-show="state === 'idle' && statusOf(current) === 'queued'">Este texto ya está grabado y en espera de envío; si lo grabas de nuevo, la nueva toma reemplaza a la anterior.</p>
-            <p class="text-center text-sm opacity-70" x-show="state === 'idle' && statusOf(current) === 'pending'">Ya grabaste este texto y está por revisarse; si lo grabas de nuevo, reemplaza a la anterior.</p>
-            <p class="text-center text-sm opacity-70" x-show="statusOf(current) === 'approved'">Esta grabación ya fue aprobada.</p>
+            <template x-if="statusOf(current) === 'failed'">
+                <div role="alert" class="alert alert-error">
+                    <span>Esta grabación no se pudo enviar. Grábala otra vez.</span>
+                </div>
+            </template>
+            <p class="text-center text-sm c-muted" x-show="state === 'idle' && statusOf(current) === 'queued'">Ya grabaste este texto; se está enviando. Si lo grabas otra vez, la nueva grabación reemplaza a la anterior.</p>
+            <p class="text-center text-sm c-muted" x-show="state === 'idle' && statusOf(current) === 'pending'">Ya grabaste este texto y está por revisarse. Si lo grabas otra vez, reemplaza a la anterior.</p>
+            <p class="text-center text-sm c-muted" x-show="statusOf(current) === 'approved'">Esta grabación ya fue aprobada.</p>
+
+            {# Saved: the moment that most needs reassurance #}
+            <div role="status" class="alert alert-success c-pop" x-show="savedNote && state === 'idle'" x-cloak>
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                <span x-text="savedNote"></span>
+            </div>
 
             {# Controls #}
             <div class="flex flex-col items-center gap-4" x-show="canRecord(current)">
                 {# Idle / recording: one big toggle #}
                 <template x-if="state !== 'recorded'">
                     <div class="flex flex-col items-center gap-3">
-                        <button class="btn btn-circle w-24 h-24 text-4xl"
-                                :class="state === 'recording' ? 'btn-error animate-pulse' : 'btn-primary'"
+                        <button class="btn btn-primary c-rec"
+                                :data-recording="state === 'recording' ? '' : null"
                                 @click="state === 'recording' ? stop() : start()"
-                                :aria-label="state === 'recording' ? 'Detener grabación' : 'Empezar a grabar'">
-                            <span x-show="state !== 'recording'" aria-hidden="true">🎙️</span>
-                            <span x-show="state === 'recording'" x-cloak aria-hidden="true">■</span>
+                                :aria-label="state === 'recording' ? 'Terminar de grabar' : 'Grabar'">
+                            <svg x-show="state !== 'recording'" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM19 11a7 7 0 0 1-14 0M12 18v3M8 21h8"/></svg>
+                            <svg x-show="state === 'recording'" x-cloak xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
                         </button>
                         <div class="font-mono text-lg tabular-nums" x-text="clock(elapsed)" x-show="state === 'recording'" x-cloak></div>
-                        <div class="text-sm opacity-60" x-show="state === 'idle'">Pulsa para grabar <kbd class="kbd kbd-sm">Espacio</kbd></div>
-                        <div class="text-sm opacity-60" x-show="state === 'recording'" x-cloak>Pulsa para terminar <kbd class="kbd kbd-sm">Espacio</kbd></div>
+                        <div class="text-sm c-muted" x-show="state === 'idle'">Pulsa para grabar <kbd class="kbd kbd-sm c-kbd">Espacio</kbd></div>
+                        <div class="text-sm c-muted" x-show="state === 'recording'" x-cloak>Pulsa para terminar <kbd class="kbd kbd-sm c-kbd">Espacio</kbd></div>
                     </div>
                 </template>
 
@@ -69,8 +122,8 @@
                     <div class="flex flex-col items-center gap-4 w-full">
                         <audio :src="previewUrl" controls class="w-full max-w-md"></audio>
                         <div class="flex flex-wrap justify-center gap-3">
-                            <button class="btn btn-ghost" @click="redo()">↺ Repetir <kbd class="kbd kbd-sm">Esc</kbd></button>
-                            <button class="btn btn-primary" @click="accept()">✓ Guardar y seguir <kbd class="kbd kbd-sm">Enter</kbd></button>
+                            <button class="btn c-quiet c-tall" @click="redo()">↺ Repetir <kbd class="kbd kbd-sm c-kbd">R</kbd></button>
+                            <button class="btn btn-primary c-tall" @click="accept()">✓ Guardar y seguir <kbd class="kbd kbd-sm c-kbd">Enter</kbd></button>
                         </div>
                     </div>
                 </template>
@@ -81,52 +134,57 @@
                          aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.round(level * 100)">
                         <div class="h-full transition-[width] duration-75" :class="level > 0.95 ? 'bg-error' : 'bg-success'" :style="`width: ${level * 100}%`"></div>
                     </div>
-                    <p class="text-xs opacity-60 mt-1 text-center" x-show="elapsed > 2 && level < 0.15">No se oye casi nada: acércate al micrófono o revisa que no esté silenciado.</p>
+                    <div role="status" class="alert alert-warning text-sm mt-2" x-show="elapsed > 2 && level < 0.15">
+                        <span>No se oye casi nada: acércate al micrófono o revisa que no esté silenciado.</span>
+                    </div>
                 </div>
             </div>
 
+            <p class="sr-only" aria-live="polite" x-text="announce"></p>
             <p role="alert" class="text-error text-center" x-show="error" x-text="error" x-cloak></p>
         </div>
     </section>
     </template>
 
-    <div role="status" class="alert alert-success" x-show="finished && state === 'idle'" x-cloak>
-        <span>¡Listo! Grabaste todos los textos de este proyecto.
-            <span x-show="$store.uploads.mine().length">Las grabaciones se siguen enviando abajo; puedes dejar esta página abierta.</span></span>
-    </div>
-
     {# ─── Upload queue ─── #}
-    <section x-show="$store.uploads.mine().length" x-cloak class="card bg-base-200">
+    <section x-show="$store.uploads.mine().length" x-cloak class="card bg-base-200" aria-labelledby="queue-title">
         <div class="card-body gap-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
-                <h2 class="font-semibold">
+                <h2 id="queue-title" class="font-semibold">
                     Por enviar: <span x-text="$store.uploads.mine().length"></span>
                     <span class="badge badge-warning ml-2" x-show="!$store.uploads.online">Sin conexión</span>
                 </h2>
-                <button class="btn btn-sm" @click="$store.uploads.retryAll()">Reintentar ahora</button>
+                <button class="btn c-quiet btn-sm" @click="$store.uploads.retryAll()">Reintentar ahora</button>
             </div>
-            <p class="text-sm opacity-70">Las grabaciones se guardan en este equipo y se envían de una en una. Si se corta la conexión se reintenta solo; puedes seguir grabando o cerrar la página y volver después.</p>
+            <p class="text-sm c-muted" x-show="$store.uploads.persistent">Las grabaciones se guardan en este equipo y se envían de una en una. Si se corta la conexión se reintenta solo; puedes seguir grabando o cerrar la página y volver después.</p>
+            <p class="text-sm font-semibold" x-show="!$store.uploads.persistent">Este navegador no deja guardar las grabaciones en el equipo: no cierres esta página hasta que se envíen todas.</p>
             <ul class="divide-y divide-base-300">
                 <template x-for="item in $store.uploads.mine()" :key="item.id">
                     <li class="py-2 flex flex-wrap items-center gap-3">
-                        <div class="flex-1 min-w-0">
+                        <div class="flex-1 min-w-0" :class="item.state === 'failed' && 'c-row-full'">
                             <div class="truncate text-sm" x-text="item.content"></div>
-                            <div class="text-xs opacity-60">
-                                <span class="font-mono" x-text="item.key"></span> · <span x-text="kb(item.size)"></span>
-                                <span x-show="item.state === 'waiting' && item.error"> · <span x-text="item.error"></span>, se reintentará pronto</span>
-                                <span x-show="item.state === 'failed'" class="text-error"> · <span x-text="item.error"></span></span>
+                            <div class="text-xs c-muted">
+                                <span x-text="kb(item.size)"></span>
+                                <span x-show="item.state === 'waiting' && item.error"> · <span x-text="item.error"></span>; se reintentará solo</span>
+                            </div>
+                            <div class="text-sm text-error" x-show="item.state === 'failed'">
+                                No se pudo enviar. Graba este texto otra vez.
+                                <span class="text-xs c-muted" x-text="`(${item.detail})`"></span>
                             </div>
                         </div>
                         <template x-if="item.state === 'sending'">
                             <progress class="progress progress-primary w-24" :value="item.progress" max="1" aria-label="Enviando"></progress>
                         </template>
-                        <span class="badge badge-ghost" x-show="item.state === 'waiting'">En espera</span>
-                        <template x-if="item.state !== 'sending'">
-                            <div class="flex gap-1">
-                                <button class="btn btn-xs" @click="$store.uploads.retry(item)">Reintentar</button>
-                                <button class="btn btn-xs btn-ghost text-error" x-show="item.state === 'failed'"
-                                        @click="confirm('¿Descartar esta grabación? Se borrará de este equipo.') && $store.uploads.discard(item)">Descartar</button>
+                        <span class="badge c-badge-accent" x-show="item.state === 'waiting'">En espera</span>
+                        <template x-if="item.state === 'failed'">
+                            <div class="flex gap-2">
+                                <button class="btn btn-primary btn-sm" @click="recordAgain(item)">Grabar otra vez</button>
+                                <button class="btn c-quiet-error btn-sm"
+                                        @click="$dispatch('openConfirmModal', { title: '¿Descartar esta grabación?', message: 'Se borrará de este equipo. Podrás grabar el texto otra vez.', confirmLabel: 'Descartar', run: () => $store.uploads.discard(item) })">Descartar</button>
                             </div>
+                        </template>
+                        <template x-if="item.state === 'waiting'">
+                            <button class="btn c-quiet btn-sm" @click="$store.uploads.retry(item)">Reintentar</button>
                         </template>
                     </li>
                 </template>
@@ -140,15 +198,15 @@
         <div class="collapse-content">
             <ul class="divide-y divide-base-300">
                 <template x-for="(t, i) in texts" :key="t.id">
-                    <li class="py-2 flex items-center gap-3" :class="i === index && 'bg-base-200'">
-                        <button class="flex-1 min-w-0 text-left truncate" @click="goto(i); window.scrollTo({ top: 0, behavior: 'smooth' })"
+                    <li class="flex items-center gap-3" :class="i === index && !summary && 'bg-base-200'">
+                        <button class="flex-1 min-w-0 text-left truncate c-tall" @click="browse(i)"
                                 :disabled="state !== 'idle'" x-text="t.content"></button>
                         <span class="badge whitespace-nowrap"
-                              :class="{ queued: 'badge-warning', pending: 'badge-info', approved: 'badge-success', rejected: 'badge-error' }[statusOf(t)] || 'badge-ghost'"
-                              x-text="{ queued: 'Por enviar', pending: 'Por revisar', approved: 'Aprobada', rejected: 'Rechazada' }[statusOf(t)] || 'Sin grabar'"></span>
-                        <template x-if="t.audio_url && statusOf(t) !== 'queued'">
+                              :class="{ queued: 'c-badge-accent', failed: 'badge-error', pending: 'badge-info', approved: 'badge-success', rejected: 'badge-warning' }[statusOf(t)] || 'badge-ghost'"
+                              x-text="{ queued: 'Por enviar', failed: 'No se envió', pending: 'Por revisar', approved: 'Aprobada', rejected: 'Grabar otra vez' }[statusOf(t)] || 'Sin grabar'"></span>
+                        <template x-if="t.audio_url && ['pending', 'approved', 'rejected'].includes(statusOf(t))">
                             <div x-data="clip(t.audio_url)">
-                                <button class="btn btn-ghost btn-xs" x-show="!src" @click="load()" :disabled="loading">Escuchar</button>
+                                <button class="btn c-quiet btn-sm" x-show="!src" @click="load()" :disabled="loading">Escuchar</button>
                                 <audio x-ref="player" x-show="src" x-cloak :src="src" controls class="h-8"></audio>
                             </div>
                         </template>
@@ -158,6 +216,6 @@
         </div>
     </details>
     {% else %}
-    <p class="opacity-70">Este proyecto todavía no tiene textos.</p>
+    <p class="c-muted">Este proyecto todavía no tiene textos.</p>
     {% endif %}
 </div>

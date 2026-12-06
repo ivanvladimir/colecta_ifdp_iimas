@@ -90,11 +90,13 @@ data-back-label="Ver proyectos"
         Alpine.store('uploads', {
             items: [],  // metadata only; the audio stays in IndexedDB
             online: navigator.onLine,
+            persistent: true,  // false: takes live in memory and are lost if the page closes
             busy: false,
             timer: null,
             async init() {
                 window.addEventListener('online', () => { this.online = true; this.retryAll(); });
                 window.addEventListener('offline', () => { this.online = false; });
+                this.persistent = !!(await takeDb);
                 const saved = await takes.all();
                 this.items = saved.map(({ blob, ...meta }) => ({
                     ...meta, state: 'waiting', attempts: 0, nextTry: 0, progress: 0, error: '',
@@ -105,8 +107,11 @@ data-back-label="Ver proyectos"
                 const me = Alpine.$data(document.body).username;
                 return this.items.filter((i) => i.username === me);
             },
-            queuedFor(url) {
-                return this.mine().some((i) => i.url === url);
+            itemFor(url) {
+                return this.mine().find((i) => i.url === url);
+            },
+            count(state) {
+                return this.mine().filter((i) => i.state === state).length;
             },
             async add(take) {
                 // A new take of the same text replaces one still waiting.
@@ -165,11 +170,12 @@ data-back-label="Ver proyectos"
                     const delay = Math.min(300, 5 * 2 ** (item.attempts - 1)) * 1000;
                     Object.assign(item, {
                         state: 'waiting', nextTry: Date.now() + delay,
-                        error: s === 0 ? 'Sin conexión' : s === 401 ? 'Sesión vencida' : `Error del servidor (${s})`,
+                        error: s === 0 ? 'Sin conexión' : s === 401 ? 'Hay que volver a entrar' : 'El servidor no respondió',
                     });
                 } else {
-                    // The server refused this take; retrying won't help unless something changes.
-                    Object.assign(item, { state: 'failed', error: result.detail || `Rechazada por el servidor (${s})` });
+                    // The server refused this take; retrying won't help, recording it again will.
+                    // The server's own words stay as a detail for whoever gives support.
+                    Object.assign(item, { state: 'failed', error: 'No se pudo enviar', detail: result.detail || `código ${s}` });
                 }
             },
         });
@@ -192,6 +198,9 @@ data-back-label="Ver proyectos"
             startedAt: 0,
             level: 0,
             error: '',
+            savedNote: '',  // stays until the next take, so it can't be missed
+            browsing: false,  // looking at texts after finishing, instead of the summary
+            tipsOpen: localStorage.getItem('colecta-tips') !== 'seen',
             init() {
                 this.index = Math.max(0, this.texts.findIndex((t) => this.isTodo(t)));
                 this.$store.uploads.kick();
@@ -202,14 +211,28 @@ data-back-label="Ver proyectos"
                 audioCtx?.close();
             },
             get current() { return this.texts[this.index]; },
-            statusOf(t) { return this.$store.uploads.queuedFor(t.upload_url) ? 'queued' : t.status; },
-            isTodo(t) { const s = this.statusOf(t); return s === null || s === 'rejected'; },
+            statusOf(t) {
+                const item = this.$store.uploads.itemFor(t.upload_url);
+                if (item) return item.state === 'failed' ? 'failed' : 'queued';
+                return t.status;
+            },
+            // A take that failed to send is still to do: it never reached the server.
+            isTodo(t) { const s = this.statusOf(t); return s === null || s === 'rejected' || s === 'failed'; },
+            countOf(status) { return this.texts.filter((t) => this.statusOf(t) === status).length; },
+            get summary() { return this.finished && this.state === 'idle' && !this.browsing; },
+            get announce() {
+                return { recording: 'Grabando', recorded: 'Grabación lista. Escúchala y guárdala, o repítela.' }[this.state] || this.savedNote;
+            },
+            closeTips() { this.tipsOpen = false; localStorage.setItem('colecta-tips', 'seen'); },
+            browse(i) { this.browsing = true; this.goto(i); window.scrollTo({ top: 0, behavior: 'smooth' }); },
+            recordAgain(item) { this.browse(this.texts.findIndex((t) => t.upload_url === item.url)); },
             get doneCount() { return this.texts.filter((t) => !this.isTodo(t)).length; },
             get finished() { return !this.texts.some((t) => this.isTodo(t)); },
             goto(i) {
                 if (this.state !== 'idle' || i < 0 || i >= this.texts.length) return;
                 this.index = i;
                 this.error = '';
+                this.savedNote = '';
             },
             nextTodo() {
                 const n = this.texts.length;
@@ -220,6 +243,8 @@ data-back-label="Ver proyectos"
             },
             async start() {
                 this.error = '';
+                this.savedNote = '';
+                if (this.tipsOpen) this.closeTips();
                 if (!window.MediaRecorder || !navigator.mediaDevices) {
                     this.error = 'Este navegador no puede grabar audio. Prueba con Chrome, Firefox o Safari recientes.';
                     return;
@@ -287,6 +312,9 @@ data-back-label="Ver proyectos"
                 }
                 this.redo();
                 this.nextTodo();
+                this.savedNote = this.$store.uploads.persistent
+                    ? 'Guardada en este equipo. Se envía sola, aunque cierres la página.'
+                    : 'Guardada. Se está enviando: no cierres esta página hasta que termine.';
             },
             uploaded(url) {
                 const t = this.texts.find((x) => x.upload_url === url);
@@ -301,7 +329,7 @@ data-back-label="Ver proyectos"
                 } else if (e.key === 'Enter' && this.state === 'recorded') {
                     e.preventDefault();
                     this.accept();
-                } else if ((e.key === 'Escape' || e.key === 'r') && this.state === 'recorded') {
+                } else if (e.key === 'r' && this.state === 'recorded') {  // not Esc: Esc means "close", not "delete my take"
                     this.redo();
                 } else if (e.key === 'ArrowRight') {
                     this.goto(this.index + 1);
@@ -310,9 +338,40 @@ data-back-label="Ver proyectos"
                 }
             },
             canRecord(t) { return this.statusOf(t) !== 'approved'; },
-            unsaved() { return this.state !== 'idle'; },
+            unsaved() { return this.state !== 'idle' || (!this.$store.uploads.persistent && this.$store.uploads.mine().length > 0); },
             clock(s) { return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`; },
             kb(bytes) { return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`; },
+        };
+    }
+
+    // ─── Review: one recording at a time ─────────────────────────────────────
+    // The server answers a decision with HX-Trigger review-done {message, undo}.
+    document.addEventListener('review-done', (e) => {
+        const { message, undo } = e.detail;
+        window.colectaFocusReview = true;
+        Alpine.$data(document.body).showToast(message, 'success', undo && {
+            label: 'Deshacer',
+            run: () => htmx.ajax('POST', undo, { target: '#protected-content', swap: 'innerHTML' }),
+        });
+    });
+
+    function reviewCard(url) {
+        return {
+            ...clip(url),
+            reason: '',
+            comment: '',
+            toggle() {
+                const p = this.$refs.player;
+                if (!this.src) return this.load();
+                p.paused ? p.play() : p.pause();
+            },
+            onKey(e) {
+                if (e.target.closest('input, textarea, select, [contenteditable]') || e.ctrlKey || e.metaKey || e.altKey) return;
+                const k = e.key.toLowerCase();
+                if (k === 'p') { e.preventDefault(); this.toggle(); }
+                else if (k === 'a' && this.heard) { e.preventDefault(); this.$refs.approve.click(); }
+                else if (k === 'r' && this.played) { e.preventDefault(); this.$refs.reasons.querySelector('input').focus(); }
+            },
         };
     }
 
@@ -321,6 +380,8 @@ data-back-label="Ver proyectos"
         return {
             src: null,
             loading: false,
+            played: false,  // set by the <audio> play event
+            heard: false,   // played to the end
             async load() {
                 if (this.src || this.loading) return;
                 this.loading = true;
@@ -328,7 +389,7 @@ data-back-label="Ver proyectos"
                     const response = await authedFetch(this, url);
                     if (!response.ok) throw new Error(response.status);
                     this.src = URL.createObjectURL(await response.blob());
-                    this.$nextTick(() => this.$refs.player.play());
+                    this.$nextTick(() => this.$refs.player.play().catch(() => {}));
                 } catch (e) {
                     this.showToast('No se pudo cargar el audio.', 'error');
                 } finally {
