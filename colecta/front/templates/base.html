@@ -44,13 +44,12 @@
                 </div>
                 <ul tabindex="0" class="menu menu-sm dropdown-content mt-3 z-[1] p-2 shadow bg-base-100 rounded-box w-52">
                     <li><a href="{{ url_for('main') }}" {% if cur == home_path %}class="menu-active" aria-current="page"{% endif %}>Inicio</a></li>
+{% set projects_path = url_for('projects_page').path %}
+                    <li x-show="isAuthenticated" x-cloak><a href="{{ url_for('projects_page') }}" {% if cur.startswith(projects_path) %}class="menu-active" aria-current="page"{% endif %}>Proyectos</a></li>
                 </ul>
             </div>
             <a href="{{ url_for('main') }}" class="btn btn-ghost text-xl gap-1 px-2">
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="36" height="36" class="shrink-0" aria-hidden="true">
-                    <path d="M 62 82 C 50 70, 42 58, 43 46 C 44 38, 51 32, 59 34 C 66 36, 70 43, 65 48 C 62 51, 57 50, 58 46"
-                        fill="none" stroke="currentColor" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
-                </svg>
+                <span class="text-2xl shrink-0" aria-hidden="true">🎙️</span>
                 Colecta
             </a>
         </div>
@@ -58,6 +57,8 @@
         <div class="navbar-center hidden lg:flex">
             <ul class="menu menu-horizontal px-1">
                 <li><a href="{{ url_for('main') }}" {% if cur == home_path %}class="menu-active" aria-current="page"{% endif %}>Inicio</a></li>
+{% set projects_path = url_for('projects_page').path %}
+                    <li x-show="isAuthenticated" x-cloak><a href="{{ url_for('projects_page') }}" {% if cur.startswith(projects_path) %}class="menu-active" aria-current="page"{% endif %}>Proyectos</a></li>
             </ul>
         </div>
 
@@ -391,7 +392,7 @@
                 },
                 
                 showLoadError(target, status, xhr = null, verb = null) {
-                    if (!target || !target.id === 'protected-content') {
+                    if (!target || target.id !== 'protected-content') {
                         let detail = '';
                         try { detail = JSON.parse(xhr?.responseText || '').detail; } catch (e) {}
                         this.showToast(typeof detail === 'string' && detail
@@ -500,7 +501,8 @@
                             credentials: 'same-origin'
                         });
 
-                        const data = await response.json();
+                        // Non-JSON error bodies (plain-text 500) must not read as a connection error.
+                        const data = await response.json().catch(() => ({}));
 
                         if (response.ok) {
                             const resuming = this.sessionExpired;

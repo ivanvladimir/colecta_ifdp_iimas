@@ -1,0 +1,34 @@
+<div class="max-w-4xl mx-auto space-y-8">
+    <div>
+        <a href="{{ url_for('projects_page') }}" class="link text-sm">← Proyectos</a>
+        <h1 class="text-2xl font-bold mt-2">{{ project.name }}</h1>
+        <p class="opacity-70">{{ pending_total }} grabaciones por revisar{% if pending_total > queue | length %} · se muestran las {{ queue | length }} más antiguas{% endif %}.</p>
+    </div>
+    {% include "projects/_alerts.html" %}
+
+    {% if queue %}
+    <ul class="space-y-4">
+        {% for rec, text, author in queue %}
+        <li class="card bg-base-200"><div class="card-body gap-3">
+            <div class="text-sm opacity-60"><span class="font-mono">{{ text.key }}</span> · {{ author.name }} ({{ author.username }})</div>
+            <p class="text-lg">{{ text.content }}</p>
+            <div x-data='clip({{ url_for("recording_audio", recording_id=rec.id) | string | tojson }})'>
+                <button class="btn btn-sm" x-show="!src" @click="load()" :disabled="loading">▶ Escuchar</button>
+                <audio x-ref="player" x-show="src" x-cloak :src="src" controls></audio>
+            </div>
+            <form hx-post="{{ url_for('review_recording_htmx', recording_id=rec.id) }}" hx-target="#protected-content"
+                  hx-swap="innerHTML" class="flex flex-wrap gap-2 items-end">
+                <label class="form-control flex-1 min-w-48">
+                    <span class="label-text mb-1">Comentario (se muestra a quien grabó)</span>
+                    <input name="comment" maxlength="2000" class="input input-bordered input-sm w-full">
+                </label>
+                <button name="decision" value="approved" class="btn btn-success btn-sm">Aprobar</button>
+                <button name="decision" value="rejected" class="btn btn-error btn-sm">Rechazar</button>
+            </form>
+        </div></li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <div role="status" class="alert"><span>No hay grabaciones por revisar.</span></div>
+    {% endif %}
+</div>

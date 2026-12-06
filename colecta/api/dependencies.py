@@ -50,30 +50,11 @@ async def get_current_admin(
     return current_user
 
 
-async def get_current_editor(
-    current_editor: Annotated[dict, Depends(get_current_user)],
-) -> dict:
-    if not current_editor["role"] == "editor":
-        raise ForbiddenException("You do not have enough privileges.")
-
-    return current_editor
-
-
-async def get_current_editor_or_admin(
+async def get_current_manager(
     current_user: Annotated[dict, Depends(get_current_user)],
 ) -> dict:
-    """Editor or admin: allowed to create/modify/delete content."""
-    if current_user["role"] not in ("editor", "admin"):
-        raise ForbiddenException("You do not have enough privileges.")
-
-    return current_user
-
-
-async def get_current_viewer(
-    current_user: Annotated[dict, Depends(get_current_user)],
-) -> dict:
-    """Editor, admin or observer: allowed to view/list/download content."""
-    if current_user["role"] not in ("editor", "admin", "observer"):
+    """Project manager or admin: allowed to create projects."""
+    if current_user["role"] not in ("project_manager", "admin"):
         raise ForbiddenException("You do not have enough privileges.")
 
     return current_user

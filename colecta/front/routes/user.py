@@ -46,3 +46,33 @@ async def profile_page(
             "active_menu": None,
         },
     )
+
+
+@router.get("/projects", response_class=HTMLResponse)
+async def projects_page(
+    request: Request,
+    ctx: RuntimeContext = Depends(get_default_context),
+) -> HTMLResponse:
+    """Projects the logged-in user manages, records or reviews."""
+    return ctx.templates_front.TemplateResponse(
+        request=request,
+        name="projects/page.html",
+        context={"title": "Proyectos", "hx_url": request.url_for("projects_htmx")},
+    )
+
+
+@router.get("/projects/{project_id}", response_class=HTMLResponse)
+async def project_page(
+    project_id: int,
+    request: Request,
+    ctx: RuntimeContext = Depends(get_default_context),
+) -> HTMLResponse:
+    """One project; what it shows depends on the user's role."""
+    return ctx.templates_front.TemplateResponse(
+        request=request,
+        name="projects/page.html",
+        context={
+            "title": "Proyecto",
+            "hx_url": request.url_for("project_htmx", project_id=project_id),
+        },
+    )

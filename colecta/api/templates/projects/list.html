@@ -1,0 +1,38 @@
+<div class="max-w-4xl mx-auto">
+    <h1 class="text-2xl font-bold mb-6">Proyectos</h1>
+    {% include "projects/_alerts.html" %}
+
+    {% if projects %}
+    <ul class="border border-base-300 rounded-box divide-y divide-base-300 mb-8">
+        {% for p in projects %}
+        <li>
+            <a href="{{ url_for('project_page', project_id=p.id) }}" class="block px-4 py-4 hover:bg-base-200">
+                <div class="font-semibold">{{ p.name }}</div>
+                {% if p.description %}<div class="text-sm opacity-70">{{ p.description }}</div>{% endif %}
+            </a>
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <p class="mb-8 opacity-70">
+        {% if can_create %}Aún no tienes proyectos. Crea el primero abajo.
+        {% else %}Aún no perteneces a ningún proyecto. Quien administra el proyecto debe agregarte.{% endif %}
+    </p>
+    {% endif %}
+
+    {% if can_create %}
+    <form hx-post="{{ url_for('create_project_htmx') }}" hx-target="#protected-content" hx-swap="innerHTML"
+          class="card bg-base-200"><div class="card-body gap-4">
+        <h2 class="card-title">Nuevo proyecto</h2>
+        <label class="form-control">
+            <span class="label-text mb-1">Nombre</span>
+            <input name="name" required maxlength="200" class="input input-bordered w-full">
+        </label>
+        <label class="form-control">
+            <span class="label-text mb-1">Descripción (opcional)</span>
+            <textarea name="description" rows="2" class="textarea textarea-bordered w-full"></textarea>
+        </label>
+        <div><button class="btn btn-primary">Crear proyecto</button></div>
+    </div></form>
+    {% endif %}
+</div>

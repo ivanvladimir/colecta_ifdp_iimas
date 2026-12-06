@@ -230,3 +230,4 @@ __marimo__/
 logs/
 batch_users.csv
 colecta/static/output.css
+data/

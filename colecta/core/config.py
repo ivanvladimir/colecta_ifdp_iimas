@@ -40,6 +40,9 @@ class CryptSettings:
         # if this class is ever instantiated on its own (e.g. in a unit test).
         environment = getattr(self, "ENVIRONMENT", EnvironmentOption.LOCAL)
         key = self.SECRET_KEY.get_secret_value().strip()
+        # An empty key (e.g. a blank `SECRET_KEY=` in .env) makes every login 500.
+        if not key:
+            raise ValueError("SECRET_KEY is empty - set it in .env or remove the line.")
         if environment != EnvironmentOption.LOCAL and (
             not key or key == _INSECURE_DEFAULT_SECRET_KEY
         ):
@@ -81,6 +84,9 @@ class PathSettings(BaseSettings):
     STATIC_DIR_PATH: Path = APP_ROOT / "static"
     TEMPLATES_FRONT_PATH: Path = APP_ROOT / "front" / "templates"
     TEMPLATES_API_PATH: Path = APP_ROOT / "api" / "templates"
+    # Uploaded audio; outside the package so reinstalls don't touch it
+    RECORDINGS_DIR_PATH: Path = APP_ROOT.parent / "data" / "recordings"
+    MAX_RECORDING_MB: int = 25
 
 
 class EnvironmentSettings(BaseSettings):

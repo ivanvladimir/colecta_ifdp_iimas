@@ -54,5 +54,6 @@ class ClientCacheMiddleware(BaseHTTPMiddleware):
             - This method is automatically called by Starlette for processing the request-response cycle.
         """
         response: Response = await call_next(request)
-        response.headers["Cache-Control"] = f"public, max-age={self.max_age}"
+        # Routes that set their own (e.g. private audio) keep it.
+        response.headers.setdefault("Cache-Control", f"public, max-age={self.max_age}")
         return response

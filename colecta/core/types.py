@@ -5,8 +5,8 @@ from pydantic import BaseModel
 
 class UserRole(str, Enum):
     user = "user"
-    editor = "editor"
-    observer = "observer"
+    project_manager = "project_manager"
+    reviewer = "reviewer"
     admin = "admin"
 
 

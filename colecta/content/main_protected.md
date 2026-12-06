@@ -5,4 +5,4 @@ active_page: main
 
 # Bienvenido
 
-Aún no hay nada aquí.
+Tus proyectos de grabación están en [Proyectos](projects).
