@@ -16,6 +16,10 @@ def _sandboxed_templates(directory: str | Path | list[str | Path]) -> Jinja2Temp
         loader=jinja2.FileSystemLoader(directory),
         autoescape=jinja2.select_autoescape(),
     )
+    # The footer shows this as the help / data-rights contact the privacy notices promise.
+    env.globals.update(
+        contact_email=settings.CONTACT_EMAIL, contact_name=settings.CONTACT_NAME
+    )
     return Jinja2Templates(env=env)
 
 

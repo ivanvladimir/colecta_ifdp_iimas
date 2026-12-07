@@ -12,6 +12,8 @@ Copy `.env.example` to `.env`. Read by `colecta/core/config.py` (pydantic-settin
 | `SECRET_KEY` | dev default | JWT signing key. Generate one with `python -c "import secrets; print(secrets.token_urlsafe(48))"`. |
 | `SQLITE_URI` | `./sql_app.db` | SQLite database file. |
 | `FORCE_HTTPS` | `false` | Set to `true` behind an HTTPS proxy. |
+| `CONTACT_EMAIL` | unset | Help and data-rights (ARCO) contact shown in the footer. The privacy notices point to it, so set it in production. |
+| `CONTACT_NAME` | unset | Optional name shown next to the contact email. |
 
 Other settings (token lifetimes, admin mount path, recording size limit, ...) live in `colecta/core/config.py` and can be overridden by environment variables of the same name.
 

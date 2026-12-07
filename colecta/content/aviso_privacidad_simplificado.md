@@ -1,40 +1,39 @@
 ---
-title: Aviso de Privacidad Simplificado
+title: Aviso de Privacidad Simplificado — Colecta
 ---
 
-Ivan Vladimir Meza Ruiz, en su calidad de responsable de operador de la aplicación web "Chatbot PEPE" es el responsable del tratamiento de datos personales con domicilio en Circuito Escolar S/N, Ciudad Universitaria, Alcaldía Coyoacán, Ciudad de México, CP. 04510, informa lo siguiente:
+La Universidad Nacional Autónoma de México, a través de [dependencia, p. ej. el Instituto de Investigaciones en Matemáticas Aplicadas y en Sistemas (IIMAS)], con domicilio en Circuito Escolar S/N, Ciudad Universitaria, Alcaldía Coyoacán, Ciudad de México, C.P. 04510, es la responsable del tratamiento de los datos personales que se recaben a través de la plataforma "Colecta". El proyecto está a cargo de Ivan Vladimir Meza Ruiz.
 
 ## Datos personales que se recaban
 
-Los datos personales que se recaban a través del sitio son:
+- Grabaciones de voz de las frases que usted lea en la plataforma.
+- Confirmación de que usted es mayor de 18 años.
+- Registro de su consentimiento (fecha, hora y versión de este aviso).
+- [Opcional, si aplica: rango de edad, género, entidad federativa o región de origen, lengua materna. Usted puede omitir cualquiera de estos datos.]
+- Datos técnicos: identificador seudónimo de participante, fecha y hora de las grabaciones, tipo de navegador y dispositivo.
 
-- Nombre de usuario  
-- Institución asociada  
-- Correo electrónico
-- Biografía sintetizada
+Su voz es un rasgo que puede identificarle. Colecta **no** usa las grabaciones para identificar a las personas ni para crear huellas de voz (biometría). Le pedimos que lea únicamente las frases propuestas y que no mencione su nombre ni otros datos personales en las grabaciones.
 
-No se recaban datos personales sensibles.
+## Finalidades del tratamiento
 
-Los datos personales serán conservados durante el tiempo necesario para cumplir con las finalidades. Una vez concluido dicho periodo, los datos serán suprimidos o, en su caso, integrados a los archivos históricos.
+Sus datos se usarán para:
 
-## Finalidad del tratamiento
+- Construir un corpus de voz para investigación en reconocimiento automático del habla (ASR).
+- Verificar la calidad de las grabaciones.
+- Llevar el registro de su consentimiento y atender sus solicitudes.
 
-Los datos personales serán utilizados exclusivamente para:
+## Transferencias
 
-- Permitir el acceso y uso de la aplicación web  
-- Identificar a las personas usuarias dentro del sistema  
-- Facilitar la comunicación relacionada con la operación del sitio  
+**En esta etapa, sus grabaciones no se comparten ni se publican.** Solo el equipo del proyecto tiene acceso a ellas. No se realizarán transferencias, salvo las que exija la ley.
 
-## Transferencia de datos
+Más adelante se podría publicar un conjunto de datos abierto. **Eso solo ocurrirá con su consentimiento por separado**, que se le pedirá en su momento. Si no lo da, sus grabaciones no se publicarán.
 
-No se realizarán transferencias de datos personales a terceros, salvo aquellas que sean legalmente exigibles.
+## Derechos ARCO y retiro del consentimiento
 
-## Derechos ARCO
+Puede ejercer sus derechos de Acceso, Rectificación, Cancelación u Oposición, o retirar su consentimiento y pedir que se borren sus grabaciones. Para hacerlo, escriba a [correo del proyecto] o acuda a la Unidad de Transparencia de la UNAM.
 
-Usted puede ejercer sus derechos de Acceso, Rectificación, Cancelación u Oposición (derechos ARCO) enviando una solicitud al correo de contacto indicado en el sitio.
+## Aviso de privacidad integral
 
-## Cambios al aviso
+Puede consultar el aviso integral en [URL].
 
-El presente aviso de privacidad puede sufrir modificaciones. Cualquier cambio será publicado en esta misma sección del sitio web.
-
-Fecha de última actualización: **28 de agosto de 2026**.
+Última actualización: **[fecha]**.

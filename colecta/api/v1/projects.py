@@ -348,6 +348,9 @@ async def _render_detail(
                 "audio_url": str(request.url_for("recording_audio", recording_id=r.id))
                 if r
                 else None,
+                "delete_url": str(request.url_for("delete_recording", recording_id=r.id))
+                if r
+                else None,
                 "upload_url": str(
                     request.url_for("upload_recording", project_id=pid, text_id=t.id)
                 ),
@@ -798,6 +801,21 @@ async def recording_audio(recording_id: int, db: Db, user: CurrentUser):
     return FileResponse(
         path, media_type=rec.mime, headers={"Cache-Control": "private, no-store"}
     )
+
+
+@router.post("/recordings/{recording_id}/delete")
+async def delete_recording(recording_id: int, db: Db, user: CurrentUser) -> dict:
+    """The recorder removes their own take, approved ones included (it is their
+    voice); the text goes back to "to record"."""
+    rec = await db.get(Recording, recording_id)
+    if rec is None or rec.user_id != user["id"]:
+        raise NotFoundException("Grabación no encontrada.")
+    path = rec.path
+    await db.delete(rec)
+    await db.commit()
+    # Only after the commit, so a failed delete never leaves the row without its file.
+    (settings.RECORDINGS_DIR_PATH / path).unlink(missing_ok=True)
+    return {"status": "ok"}
 
 
 # ─── Review ─────────────────────────────────────────────────────────────────

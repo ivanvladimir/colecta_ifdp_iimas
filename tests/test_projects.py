@@ -227,6 +227,24 @@ def test_project_flow():
         == 400
     )
 
+    # The recorder can delete their own takes (the approved one is deleted at the end)
+    with get_db_ctx() as s:
+        dos = s.scalars(select(ProjectText.id).where(ProjectText.content == "dos")).one()
+    client.post(
+        f"{base}/texts/{dos}/recording",
+        files={"audio": ("a", b"v1", "audio/webm")},
+        headers=rec_user,
+    )
+    with get_db_ctx() as s:
+        dos_id, dos_path = s.execute(
+            select(Recording.id, Recording.path).where(Recording.text_id == dos)
+        ).one()
+    delete = f"/api/v1/projects/recordings/{dos_id}/delete"
+    assert client.post(delete, headers=reviewer).status_code == 404  # not theirs
+    assert client.post(delete, headers=rec_user).status_code == 200
+    assert not (settings.RECORDINGS_DIR_PATH / dos_path).exists()
+    assert _rec()[0] == rec_id  # only the approved take is left
+
     # Texts nobody recorded can be deleted; recorded ones can't
     with get_db_ctx() as s:
         tres = s.scalars(
@@ -264,6 +282,16 @@ def test_project_flow():
     assert "Sigue grabando" in client.post("/api/v1/home", headers=rec_user).text
     assert "Estás al día" in client.post("/api/v1/home", headers=reviewer).text
     assert "Crear proyecto" in client.post("/api/v1/home", headers=pm).text
+
+    # Approved takes too: it is their voice
+    assert (
+        client.post(
+            f"/api/v1/projects/recordings/{rec_id}/delete", headers=rec_user
+        ).status_code
+        == 200
+    )
+    with get_db_ctx() as s:
+        assert s.scalars(select(Recording)).all() == []
 
     for page in ("/projects", f"/projects/{pid}"):
         assert client.get(page).status_code == 200

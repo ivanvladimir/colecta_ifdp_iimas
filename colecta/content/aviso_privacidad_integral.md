@@ -1,79 +1,97 @@
 ---
-title: Aviso de Privacidad Integral
+title: Aviso de Privacidad Integral — Colecta
 ---
 
-# Aviso de Privacidad Integral
+# Aviso de Privacidad Integral — Colecta
 
-## 1. Denominación y domicilio del responsable
+## 1. Responsable
 
-Ivan Vladimir Meza Ruiz en su calidad de operador de la aplicación web "Colecta" (en adelante, "el sitio"), con domicilio en Circuito Escolar S/N, Ciudad Universitatia, Alc. Coyoacán, Ciudad de México, CP. 04510 es el respondable del tratamiento de los datos personals que proporcione en el sitio.
+La Universidad Nacional Autónoma de México, a través de [dependencia, p. ej. IIMAS], con domicilio en Circuito Escolar S/N, Ciudad Universitaria, Alcaldía Coyoacán, Ciudad de México, C.P. 04510, es la responsable del tratamiento de los datos personales que se recaben a través de la plataforma "Colecta" (en adelante, "la plataforma"). El proyecto está a cargo de Ivan Vladimir Meza Ruiz. Contacto: [correo del proyecto].
 
-## 2. Datos personales y finalidad del tratamiento
+## 2. Datos personales que se recaban
 
-Para la operación y funcionamiento del sitio, se recaban los siguientes datos personales:
+**a) Datos que usted proporciona:**
 
-- Nombre de usuario.
-- Institución asociada al usuario.
-- Correo electrónico del usuario.
-- Biografía sintetizada del usuario.
+- Grabaciones de voz de las frases que se le presentan para leer.
+- Confirmación de mayoría de edad (18 años o más).
+- [Opcional y voluntario: rango de edad, género, entidad federativa o región de origen, lengua materna o variante dialectal.]
 
-No se solicitan datos personales sensibles.
+**b) Datos que se generan automáticamente:**
 
-Los datos personales recabados serán utilizados exclusivamente para:
+- Identificador seudónimo de participante. No contiene su nombre ni su correo.
+- Fecha, hora y versión del aviso con las que usted otorgó su consentimiento.
+- Fecha y hora de cada grabación, tipo de navegador y de dispositivo.
 
-- Permitir el acceso y uso de las funcionalidades de la aplicación web.
-- Identificar a los usuarios dentro del sistema.
-- Facilitar la comunicación relacionada con la operación del sitio.
+**Sobre su voz.** Una grabación de voz puede permitir identificar a una persona, por lo que se trata como dato personal. La plataforma no realiza identificación ni verificación biométrica de hablantes y no genera huellas de voz.
 
-Sus datos no serán utilizados para fines distintos a los aquí señalados.
+**Sobre datos sensibles.** La plataforma no solicita datos personales sensibles. Para reducir el riesgo de que aparezcan en las grabaciones, se le pide leer solo las frases propuestas. Las grabaciones que contengan información personal no solicitada (nombres, direcciones, datos de salud, etc.) serán descartadas durante la revisión de calidad.
 
-Los datos personales serán conservados durante el tiempo necesario para cumplir con las finalidades para las que fueron recabados y conforme a los plazos establecidos en la normatividad aplicable en materia de archivos de la UNAM. Una vez concluido dicho periodo, los datos serán suprimidos o, en su caso, integrados a los archivos históricos conforme a la normativa institucional.
+[Si se recaba lengua indígena o pertenencia a un pueblo originario, indicarlo aquí como dato sensible y solicitar consentimiento expreso por separado para ese dato.]
 
-## 3. Fundamento para el tratamiento de datos personales
+**Menores de edad.** La plataforma está dirigida solo a personas mayores de 18 años. Si detectamos grabaciones de una persona menor de edad, las eliminaremos.
 
-Los artículos 6 y 16 de la Constitución Política de los Estados Unidos Mexicanos; el 3, 16, 17, 18, 20, 21, 22, 23, 26, 27 y 28 de la Ley General de Protección de Datos Personales en Posesión de Sujetos Obligados, así como los numerales del 5 al 19 de los Lineamientos para la Protección de Datos Personales en Posesión de la Universidad Nacional Autónoma de México, publicados en la Gaceta UNAM el 25 de febrero de 2019.
+## 3. Finalidades del tratamiento
 
-## 4. Cookies
+Sus datos personales se usarán exclusivamente para:
 
-La página web utiliza cookies para su funcionamiento y generar información estadística.
+1. Construir un corpus de voz para la investigación y el desarrollo de sistemas de reconocimiento automático del habla (ASR) en el español de México [y otras lenguas, si aplica].
+2. Revisar la calidad de las grabaciones y descartar las que no sean útiles o contengan información personal.
+3. Llevar el registro de su consentimiento y atender el ejercicio de sus derechos.
+4. Generar estadísticas agregadas sobre la diversidad del corpus (por ejemplo, número de horas por región), sin identificar a personas.
 
-Las cookies son archivos de texto que son descargados automáticamente y almacenados en el disco duro del equipo de cómputo del usuario al navegar en una página de Internet específica, que permiten recordar al servidor de Internet algunos datos sobre este usuario, entre ellos, sus preferencias para la visualización de las páginas en ese servidor, nombre y contraseña. Asimismo, el sitio web contiene anuncios publicitarios
-que pueden enviar cookies de nuestros usuarios.
+Sus datos no se usarán para fines distintos de los aquí señalados.
 
-Estas cookies y otras tecnologías pueden ser deshabilitadas. Para conocer cómo hacerlo, consulte los
-siguientes vínculos:
+## 4. Fundamento legal
 
-- Microsoft Edge: <https://support.microsoft.com/es-mx/help/4468242/microsoft-edge-browsing>...
-- Mozilla Firefox: <https://support.mozilla.org/es/kb/habilitar-y-deshabilitar-cookies-sitio>...
-- Google Chrome: <https://support.google.com/accounts/answer/61416?co=GENIE.Platform%3DDes>...
-- Apple Safari: <https://support.apple.com/es-es/guide/safari/sfri11471/mac>
+Artículos 6, apartado A, y 16 de la Constitución Política de los Estados Unidos Mexicanos; Ley General de Protección de Datos Personales en Posesión de Sujetos Obligados (DOF 20-03-2025), artículos [verificar con la Unidad de Transparencia de la UNAM]; y la normativa de la UNAM en materia de protección de datos personales [verificar si los Lineamientos de 2019 siguen vigentes o fueron actualizados].
 
-En el caso de empleo de cookies, el botón de "ayuda" que se encuentra en la barra de herramientas de la mayoría de los navegadores, le dirá cómo evitar aceptar nuevas cookies, cómo hacer que el navegador le notifique cuando recibe una nueva cookie o cómo deshabilitar todas las cookies.
+## 5. Consentimiento
 
-## 5. Transferencia de datos
+El tratamiento de sus datos requiere su **consentimiento expreso**. Usted lo otorga mediante la casilla de aceptación que se muestra antes de grabar. Su participación es voluntaria y puede retirar su consentimiento en cualquier momento (ver sección 9).
 
-Los datos personales no serán compartidos, transferidos ni vendidos a terceros, salvo que exista una obligación legal que así lo requiera.
+## 6. Transferencias y encargados
 
-Se han implementado medidas razonables de seguridad administrativas y técnicas para proteger sus datos personales contra daño, pérdida, alteración, destrucción o uso no autorizado.
+**Etapa actual (recolección).** Sus grabaciones y datos **no se comparten, transfieren, venden ni publican**. Solo el equipo del proyecto tiene acceso a ellos, salvo los requerimientos de autoridad competente previstos en la ley.
 
-## 6. Ejercicio de derecho ARCO
+Los datos se almacenan en [infraestructura de la UNAM / proveedor de nube y país]. [Si hay un proveedor externo: este actúa como encargado del tratamiento, bajo contrato, y no puede usar los datos para fines propios.]
 
-Tiene derecho a conocer qué datos personales tenemos de usted, para qué los utilizamos y las condiciones
-del uso que les damos (Acceso). Asimismo, es su derecho a solicitar la corrección de su información
-personal en caso de que esté desactualizada, sea inexacta o incompleta (Rectificación); que la eliminemos
-de nuestros registros o bases de datos cuando considere que la misma no está siendo utilizada
-adecuadamente (Cancelación); así como oponerse al uso de sus datos personales para fines específicos
-(Oposición). Estos derechos se conocen como derechos ARCO.
+**Etapa posterior (posible publicación de un conjunto de datos abierto).** El proyecto podría publicar un conjunto de datos de voz de acceso abierto para la investigación. **Sus grabaciones solo se incluirán si usted otorga un consentimiento adicional y por separado**, que se le solicitará en su momento junto con la información de lo que se publicaría y bajo qué licencia. Si no lo otorga, sus grabaciones seguirán solo en uso interno [o: serán eliminadas] y no se publicarán.
 
-Usted tiene derecho a acceder, rectificar, cancelar u oponerse al tratamiento de sus datos personales (derechos ARCO).  
-Para ejercer estos derechos, puede enviar una solicitud al correo de contacto indicado en el sitio.
+## 7. Conservación
 
-## 7. Cambios al aviso de privacidad
+Las grabaciones y los datos asociados se conservarán mientras dure el proyecto de investigación y, como máximo, [N años], conforme a la normativa de archivos de la UNAM. Al terminar ese plazo, se eliminarán. El registro de consentimiento se conservará el tiempo necesario para acreditarlo.
 
-Este Aviso de Privacidad puede ser modificado en el futuro. Cualquier cambio será publicado en esta misma sección de la aplicación web.
+## 8. Medidas de seguridad
 
-Al utilizar esta aplicación, usted manifiesta haber leído y aceptado el presente Aviso de Privacidad.
+Se aplican medidas administrativas, técnicas y físicas para proteger sus datos contra daño, pérdida, alteración, destrucción o acceso no autorizado. Entre ellas:
 
-## 8. Última actualización
+- Cifrado en tránsito y en reposo.
+- Acceso restringido al equipo del proyecto.
+- Separación entre los datos de contacto o registro y las grabaciones.
 
-28 de agosto de 2026.
+## 9. Derechos ARCO y revocación del consentimiento
+
+Usted tiene derecho a:
+
+- Conocer qué datos tenemos y cómo los usamos (Acceso).
+- Corregirlos (Rectificación).
+- Pedir que se eliminen, incluidas sus grabaciones (Cancelación).
+- Oponerse a su uso para fines específicos (Oposición).
+
+También puede revocar su consentimiento en cualquier momento.
+
+Para ejercer estos derechos, envíe su solicitud a [correo del proyecto], indicando su identificador de participante [explicar dónde se encuentra]. También puede acudir a la Unidad de Transparencia de la UNAM ([datos de contacto]) o usar la Plataforma Nacional de Transparencia.
+
+## 10. Cookies
+
+La plataforma usa cookies estrictamente necesarias para su funcionamiento (por ejemplo, mantener su sesión y su identificador de participante). [Si se usan cookies de analítica, indicarlo y cuál herramienta.] No se muestra publicidad.
+
+Puede deshabilitar las cookies desde la configuración de su navegador, aunque algunas funciones podrían dejar de operar.
+
+## 11. Cambios al aviso de privacidad
+
+Cualquier cambio a este aviso se publicará en [URL]. Si un cambio implica nuevas finalidades o transferencias, se le solicitará nuevamente su consentimiento.
+
+## 12. Última actualización
+
+[fecha]

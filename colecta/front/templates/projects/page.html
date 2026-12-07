@@ -201,11 +201,14 @@ data-back-label="Ver proyectos"
             index: 0,
             state: 'idle',  // idle | recording | recorded
             previewUrl: null,
-            transcription: '',  // what the speaker says; editable before and after the take
+            transcription: '',  // the text as they will read it: the prompt, or their change to it
+            paused: false,
+            editing: false,  // the box has focus: the dock stops floating over the phone keyboard
             playing: false,
             pos: 0,  // playback position of the take, in seconds
             elapsed: 0,
             startedAt: 0,
+            pausedAt: 0,
             level: 0,
             error: '',
             savedUrl: null,  // the take just saved; its note stays until the next take, so it can't be missed
@@ -240,15 +243,19 @@ data-back-label="Ver proyectos"
             get summary() { return this.finished && this.state === 'idle' && !this.browsing; },
             // Follows the saved take: "guardada" while queued, "enviada" once sent, nothing if it
             // failed (the failure says so itself, never next to a green note).
+            // Named by number: two paragraphs can start the same way, and the text's own words aren't Spanish.
             get savedNote() {
-                const t = this.savedUrl && this.texts.find((x) => x.upload_url === this.savedUrl);
-                if (!t) return '';
-                const s = this.statusOf(t);
-                const name = t.content.length > 40 ? `«${t.content.slice(0, 40).trimEnd()}…»` : `«${t.content}»`;
-                if (s === 'queued') return this.$store.uploads.persistent
-                    ? `${name} guardada en este equipo. Se envía sola, aunque cierres la página.`
-                    : `${name} guardada. Se está enviando: no cierres esta página hasta que termine.`;
-                return s === 'pending' ? `${name} enviada.` : '';
+                const i = this.savedUrl ? this.texts.findIndex((x) => x.upload_url === this.savedUrl) : -1;
+                if (i < 0) return '';
+                const t = this.texts[i], s = this.statusOf(t), name = `Texto ${i + 1}`;
+                if (s === 'queued') {
+                    const item = this.$store.uploads.itemFor(t.upload_url);
+                    const pct = item?.state === 'sending' ? ` Enviando: ${Math.round(item.progress * 100)} %.` : '';
+                    return this.$store.uploads.persistent
+                        ? `${name} guardado en este equipo. Se envía solo, aunque cierres la página.${pct}`
+                        : `${name} guardado. Se está enviando: no cierres esta página hasta que termine.${pct}`;
+                }
+                return s === 'pending' ? `${name} enviado.` : '';
             },
             // The one line about the queue: how many, and whether they're moving.
             get queueLine() {
@@ -265,6 +272,13 @@ data-back-label="Ver proyectos"
                 return this.summary ? this.savedNote
                     : `${this.savedNote} Ahora el texto ${this.index + 1} de ${this.texts.length}: ${this.current.content}`;
             },
+            // Far quicker than anyone reads aloud (about 4 words a second): probably cut short.
+            get tooShort() {
+                const words = this.current ? this.current.content.trim().split(/\s+/).length : 0;
+                return this.state === 'recorded' && words >= 8 && this.elapsed < words / 4;
+            },
+            // After the header has shown or hidden (next frame), or the scroll target moves under it.
+            showCard() { this.$nextTick(() => requestAnimationFrame(() => this.$refs.card?.scrollIntoView({ behavior: 'smooth', block: 'start' }))); },
             get edited() { return !!this.current && this.transcription.trim() !== this.current.content.trim(); },
             get tipsVisible() { return this.tipsOpen && !this.summary && !this.browsing; },
             closeTips() { this.tipsOpen = false; localStorage.setItem(this.tipsKey, 'seen'); },
@@ -297,6 +311,7 @@ data-back-label="Ver proyectos"
             },
             async start() {
                 this.error = '';
+                if (!this.transcription.trim()) { this.error = 'Escribe el texto que vas a leer antes de grabar.'; return; }
                 this.savedUrl = null;
                 this.started = true;
                 this.dropPrev();
@@ -330,7 +345,7 @@ data-back-label="Ver proyectos"
                         const rms = Math.sqrt(buf.reduce((a, v) => a + v * v, 0) / buf.length);
                         const now = Math.max(0, Math.min(1, (20 * Math.log10(rms || 1e-8) + 60) / 60));
                         this.level = Math.max(now, this.level * 0.92);  // rise fast, fall slowly: readable while speaking
-                        if (this.state === 'recording') this.elapsed = (performance.now() - this.startedAt) / 1000;
+                        if (this.state === 'recording' && !this.paused) this.elapsed = (performance.now() - this.startedAt) / 1000;
                         frame = requestAnimationFrame(tick);
                     };
                     tick();
@@ -344,19 +359,45 @@ data-back-label="Ver proyectos"
                     blob = new Blob(chunks, { type: chunks[0]?.type || mediaRecorder.mimeType });
                     this.previewUrl = URL.createObjectURL(blob);
                     this.pos = 0;
+                    this.paused = false;
                     this.state = 'recorded';
+                    this.showCard();  // the original and the box to correct, right above the player
                     if (this.autoplay) this.$nextTick(() => this.togglePlay());
                 };
                 this.startedAt = performance.now();
                 this.elapsed = 0;
                 mediaRecorder.start();
+                this.paused = false;
                 this.state = 'recording';
+                this.showCard();  // the header steps aside: start from the top of the text
+            },
+            togglePause() {
+                if (this.state !== 'recording') return;
+                if (this.paused) {
+                    this.startedAt += performance.now() - this.pausedAt;  // the clock skips the pause
+                    mediaRecorder.resume();
+                } else {
+                    this.pausedAt = performance.now();
+                    mediaRecorder.pause();
+                }
+                this.paused = !this.paused;
             },
             stop() {
                 if (this.state === 'recording') mediaRecorder.stop();
             },
-            // Start from their last version of this text, else the prompt as given.
-            resetText() { this.transcription = this.current ? (this.current.transcription || this.current.content) : ''; },
+            // Their unsaved change, else their last recorded version, else the prompt as given.
+            draftKey(t) { return `colecta-draft:${this.username}:${t.id}`; },
+            resetText() {
+                const t = this.current;
+                this.transcription = t ? (localStorage.getItem(this.draftKey(t)) || t.transcription || t.content) : '';
+            },
+            // Changes survive moving between texts and reloads until the recording is saved.
+            saveDraft() {
+                const t = this.current, key = this.draftKey(t);
+                if (this.transcription === (t.transcription || t.content)) localStorage.removeItem(key);
+                else localStorage.setItem(key, this.transcription);
+            },
+            restoreText() { this.transcription = this.current.content; this.saveDraft(); },
             togglePlay() {
                 const p = this.$refs.take;
                 if (p) p.paused ? p.play().catch(() => {}) : p.pause();
@@ -395,6 +436,7 @@ data-back-label="Ver proyectos"
                         transcription: this.transcription.trim(),
                     });
                     t.transcription = this.transcription.trim();
+                    localStorage.removeItem(this.draftKey(t));
                 } catch (e) {
                     this.error = 'No se pudo guardar la grabación en este equipo (¿disco lleno?). Inténtalo otra vez.';
                     return;
@@ -403,7 +445,7 @@ data-back-label="Ver proyectos"
                 this.nextTodo();
                 this.savedUrl = t.upload_url;
                 // Keyboard and screen-reader users land on the next text, not on <body>.
-                if (!this.summary) this.$nextTick(() => this.$refs.prompt?.focus({ preventScroll: true }));
+                if (!this.summary) { this.showCard(); this.$nextTick(() => this.$refs.prompt?.focus({ preventScroll: true })); }
             },
             uploaded(url) {
                 const t = this.texts.find((x) => x.upload_url === url);
@@ -436,6 +478,27 @@ data-back-label="Ver proyectos"
                 }
             },
             canRecord(t) { return this.statusOf(t) !== 'approved'; },
+            // Only takes the server has; one still queued is discarded in the queue.
+            canDelete(t) { return !!t.delete_url && ['pending', 'rejected', 'approved'].includes(this.statusOf(t)); },
+            removeRecording(t) {
+                this.$dispatch('openConfirmModal', {
+                    title: '¿Borrar esta grabación?',
+                    message: this.statusOf(t) === 'approved'
+                        ? 'Ya fue aprobada y forma parte de la colección. Se borrará para siempre; el texto queda para que lo grabes otra vez si quieres.'
+                        : 'Se borrará para siempre. El texto queda para que lo grabes otra vez si quieres.',
+                    confirmLabel: 'Borrar',
+                    run: async () => {
+                        const r = await authedFetch(this, t.delete_url, { method: 'POST' });
+                        if (!r.ok) {
+                            const d = await r.json().catch(() => ({}));
+                            return this.showToast(d.detail || 'No se pudo borrar la grabación. Inténtalo otra vez.', 'error');
+                        }
+                        Object.assign(t, { status: null, comment: null, transcription: null, audio_url: null, delete_url: null });
+                        if (t === this.current) this.resetText();
+                        this.showToast('Grabación borrada.', 'success');
+                    },
+                });
+            },
             unsaved() { return this.state !== 'idle' || (!this.$store.uploads.persistent && this.$store.uploads.mine().length > 0); },
             clock(s) { return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`; },
         };

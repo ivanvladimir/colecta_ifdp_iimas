@@ -7,7 +7,8 @@
      @take-uploaded.document="uploaded($event.detail.url)"
      @beforeunload.window="if (unsaved()) { $event.preventDefault(); $event.returnValue = ''; }">
 
-    <header>
+    {# While recording, only the text and the controls: the header and progress step aside. #}
+    <header x-show="state !== 'recording'">
         <div class="flex items-center justify-between gap-3 text-sm">
             <a href="{{ url_for('projects_page') }}" class="link">← Proyectos</a>
             {% if texts %}<button type="button" class="link c-tall" x-show="!tipsVisible && !summary" @click="openTips()">¿Cómo grabar?</button>{% endif %}
@@ -25,7 +26,7 @@
             <ul class="list-disc list-inside c-stack-sm c-pretty">
                 <li>Busca un lugar sin ruido.</li>
                 <li>Habla cerca del micrófono, con tu voz de siempre.</li>
-                <li>Si dices una palabra de otra forma, cámbiala en el cuadro «Lo que vas a decir» antes de grabar.</li>
+                <li>Antes de grabar, escribe el texto como lo vas a decir en el cuadro de abajo.</li>
                 <li>La primera vez, el navegador te pedirá permiso para usar el micrófono: elige <strong>Permitir</strong>.</li>
             </ul>
             {% if coordinator or project.contact %}<p class="text-sm c-pretty">¿Dudas o problemas? Pregunta a {{ coordinator or 'quien coordina el proyecto' }}{% if project.contact %}: {% if contact_href %}<a class="link" href="{{ contact_href }}"{% if contact_href.startswith('http') %} target="_blank" rel="noopener"{% endif %}>{{ project.contact }}</a>{% else %}{{ project.contact }}{% endif %}{% endif %}.</p>{% endif %}
@@ -39,7 +40,7 @@
     </section>
 
     {# ─── Progress and upload state ─── #}
-    <div>
+    <div x-show="state !== 'recording'">
         <div class="flex justify-between text-sm mb-1">
             <span>Grabados</span>
             <span><span x-text="doneCount"></span> de {{ n }}</span>
@@ -80,9 +81,9 @@
 
     {# ─── Current text and controls ─── #}
     <template x-if="current">
-    <section class="card border c-wash" x-show="!summary" aria-label="Texto para grabar">
+    <section class="card border c-wash scroll-mt-2" x-show="!summary" x-ref="card" aria-label="Texto para grabar">
         <div class="card-body gap-4">
-            <div class="flex items-center justify-between gap-2 text-sm">
+            <div class="flex items-center justify-between gap-2 text-sm" x-show="state !== 'recording'">
                 <button class="btn btn-ghost c-tall max-sm:invisible" @click="goto(index - 1)" :disabled="index === 0 || state !== 'idle'"
                         aria-label="Texto anterior">← Anterior</button>
                 <span class="c-muted whitespace-nowrap">Texto <span x-text="index + 1"></span> de {{ n }}</span>
@@ -90,55 +91,73 @@
                         aria-label="Texto siguiente">Siguiente →</button>
             </div>
 
-            <p class="c-prompt py-2" x-ref="prompt" tabindex="-1" x-text="current.content"
-               {% if project.language %}lang="{{ project.language }}"{% endif %}></p>
-
-            {# Editable before recording, so they can write it the way they will say it #}
-            <div class="w-full max-w-xl mx-auto" x-show="canRecord(current)">
-                <div class="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
-                    <label for="transcription" class="flex items-center gap-1.5 c-muted">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M16.86 4.49l2.65 2.65M4 20l4.5-1 10.3-10.3a1.87 1.87 0 0 0-2.65-2.65L5.85 16.35z"/></svg>
-                        <span><strong class="font-semibold">Lo que vas a decir</strong> · cámbialo si lo dices de otra forma</span>
-                    </label>
-                    <span x-show="state === 'recording'" x-cloak class="c-muted">Puedes cambiarlo al terminar</span>
-                    <span x-show="state !== 'recording' && edited" x-cloak class="flex items-center gap-2">
-                        <span class="badge c-badge-queued badge-sm">Cambiado</span>
-                        <button type="button" class="link c-tall" @click="transcription = current.content">Volver al original</button>
-                    </span>
-                </div>
-                <textarea id="transcription" x-model="transcription" rows="1" maxlength="5000"
-                          class="textarea c-transcription w-full mt-1" :readonly="state === 'recording'"
-                          :aria-invalid="state === 'recorded' && !transcription.trim()" aria-describedby="transcription-err"
-                          @input="!transcription.trim() && $nextTick(() => $refs.txErr.scrollIntoView({ block: 'nearest' }))"
-                          {% if project.language %}lang="{{ project.language }}"{% endif %}></textarea>
-                <p id="transcription-err" x-ref="txErr" class="text-sm text-error mt-1 c-above-dock"
-                   x-show="state === 'recorded' && !transcription.trim()">Escribe aquí lo que dijiste para poder guardar.</p>
-            </div>
-
-            <template x-if="statusOf(current) === 'rejected'">
-                <div role="alert" class="alert alert-warning">
-                    <span>Hay que grabar este texto otra vez<template x-if="current.comment"><span>. Motivo: «<span x-text="current.comment"></span>»</span></template>.</span>
+            {# Why it came back, before the text, with the take the reviewer heard. Keyed by text so the player resets. #}
+            <template x-for="t in (statusOf(current) === 'rejected' && state !== 'recording' ? [current] : [])" :key="t.id">
+                <div class="alert alert-warning flex flex-wrap items-center gap-3">
+                    <span class="flex-1 min-w-48">Hay que grabar este texto otra vez<template x-if="t.comment"><span>. Motivo: «<span x-text="t.comment.trim().replace(/[.。]+$/, '')"></span>»</span></template>.</span>
+                    <div x-data="clip(t.audio_url)" x-show="t.audio_url">
+                        <button class="btn btn-sm c-quiet c-tall" x-show="!src" @click="load()" :disabled="loading"><svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Escuchar la grabación rechazada</button>
+                        <audio x-ref="player" x-show="src" x-cloak :src="src" controls class="h-10 max-w-full"></audio>
+                    </div>
                 </div>
             </template>
+
+            {# Before recording: the prompt, and right under it the box where they write it the way they
+               will say it. That version is what they read while recording and what is saved with it. #}
+            <p class="c-prompt py-2" x-ref="prompt" tabindex="-1" x-show="state === 'idle'" x-text="current.content"
+               :class="current.content.length > 120 && 'c-prompt-long'" {% if project.language %}lang="{{ project.language }}"{% endif %}></p>
+
+            <div class="w-full c-rewrite" x-show="state === 'idle' && canRecord(current)">
+                <div class="flex flex-wrap items-baseline justify-between gap-x-3">
+                    <label for="transcription" class="font-semibold text-lg flex items-center gap-2">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 shrink-0 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M16.86 4.49l2.65 2.65M4 20l4.5-1 10.3-10.3a1.87 1.87 0 0 0-2.65-2.65L5.85 16.35z"/></svg>
+                        Escríbelo como lo vas a decir
+                    </label>
+                    <span x-show="edited" x-cloak class="flex items-center gap-2 text-sm">
+                        <span class="badge c-badge-queued badge-sm">Cambiado por ti</span>
+                        <button type="button" class="link c-tall" @click="restoreText()">Volver al original</button>
+                    </span>
+                </div>
+                <p id="transcription-hint" class="text-sm c-muted c-pretty">Cambia las palabras que en tu lengua se dicen o se escriben distinto. Esto es lo que vas a leer al grabar, y se guarda con tu grabación.</p>
+                {# No spellcheck or autocorrect: phone keyboards would "fix" the language into Spanish. #}
+                <textarea id="transcription" x-model="transcription" rows="4" maxlength="5000"
+                          spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"
+                          class="textarea c-transcription w-full mt-2"
+                          :aria-invalid="!transcription.trim()" aria-describedby="transcription-hint transcription-err"
+                          @input="saveDraft()" @focus="editing = true" @blur="editing = false" {% if project.language %}lang="{{ project.language }}"{% endif %}></textarea>
+                <p id="transcription-err" class="text-sm text-error mt-1" x-show="!transcription.trim()">Escribe el texto que vas a leer.</p>
+            </div>
+
+            {# Recording and after: only their version, the words they are saying #}
+            <div x-show="state !== 'idle'" x-cloak>
+                <p class="text-sm c-muted mb-1" x-show="state === 'recorded'">Lo que leíste</p>
+                <p class="c-prompt py-2" x-text="transcription"
+                   :class="{ 'c-prompt-long': transcription.length > 120, 'c-prompt-ref': state === 'recorded' }" {% if project.language %}lang="{{ project.language }}"{% endif %}></p>
+            </div>
+            <p role="status" class="text-sm c-pretty" x-show="tooShort" x-cloak>La grabación parece corta para este texto. Escúchala para revisar que esté completa.</p>
             <template x-if="statusOf(current) === 'failed'">
                 <div role="alert" class="alert alert-error">
                     <span x-text="failedMessage(current)"></span>
                 </div>
             </template>
-            <div role="note" class="alert alert-info alert-soft text-sm" x-show="state === 'idle' && ['queued', 'pending'].includes(statusOf(current)) && !savedNote">
-                <span><strong>Ya grabaste este texto</strong><span x-text="statusOf(current) === 'queued' ? ' y se está enviando' : ' y está por revisarse'"></span>. Si lo grabas otra vez, la nueva grabación reemplaza a la anterior.</span>
+            <div role="note" class="alert alert-info alert-soft text-sm flex flex-wrap items-center gap-2" x-show="state === 'idle' && ['queued', 'pending'].includes(statusOf(current)) && !savedNote">
+                <span class="flex-1 min-w-48"><strong>Ya grabaste este texto</strong><span x-text="statusOf(current) === 'queued' ? ' y se está enviando' : ' y está por revisarse'"></span>. Si lo grabas otra vez, la nueva grabación reemplaza a la anterior.</span>
+                <button type="button" class="btn btn-sm c-quiet-error c-tall" x-show="canDelete(current)" @click="removeRecording(current)">Borrar la grabación</button>
             </div>
-            <p class="text-center text-sm c-muted" x-show="statusOf(current) === 'approved'">Esta grabación ya fue aprobada.</p>
-
-            {# Saved: the moment that most needs reassurance #}
-            <div role="status" class="alert alert-success c-pop" x-show="savedNote && state === 'idle'" x-cloak>
-                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
-                <span x-text="savedNote"></span>
-            </div>
+            <p class="flex flex-wrap items-center justify-center gap-x-3 text-sm c-muted" x-show="statusOf(current) === 'approved'">
+                Esta grabación ya fue aprobada.
+                <button type="button" class="link link-error c-tall" x-show="canDelete(current)" @click="removeRecording(current)">Borrar la grabación</button>
+            </p>
 
             {# Controls #}
             <p class="sr-only" aria-live="polite" x-text="announce"></p>
-            <div class="c-dock flex flex-col items-center gap-3" x-show="canRecord(current) || error">
+            <div class="c-dock flex flex-col items-center gap-3" x-show="canRecord(current) || error || savedNote"
+                 :class="(editing || state === 'idle') && 'c-dock-static'">
+                {# Saved: the moment that most needs reassurance, in the dock so it is never scrolled away #}
+                <div role="status" class="alert alert-success c-pop text-sm py-2 max-w-md" x-show="savedNote && state === 'idle'" x-cloak>
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                    <span x-text="savedNote"></span>
+                </div>
                 <div role="alert" class="alert alert-error text-sm max-w-md" x-show="error" x-cloak>
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
                     <span x-text="error"></span>
@@ -146,24 +165,33 @@
                 {# Idle / recording: one big toggle #}
                 <template x-if="state !== 'recorded'">
                     <div class="flex flex-col items-center gap-2" x-show="canRecord(current)">
-                        <div class="text-sm font-semibold" x-show="state === 'recording'" x-cloak><span class="text-secondary" aria-hidden="true">●</span> Grabando</div>
+                        <div class="text-sm font-semibold tabular-nums" x-show="state === 'recording'" x-cloak>
+                            <span class="text-secondary" aria-hidden="true" x-show="!paused">●</span>
+                            <span x-text="paused ? 'En pausa' : 'Grabando'"></span> · <span x-text="clock(elapsed)"></span>
+                        </div>
                         <div class="flex items-center justify-center gap-6">
-                        <button class="btn btn-ghost btn-circle c-tall sm:hidden" @click="goto(index - 1)" :disabled="index === 0 || state !== 'idle'"
+                        {# Recording: pause instead of the arrows, so a long text survives a cough or a stray tap #}
+                        <button class="btn btn-circle c-quiet size-12" x-show="state === 'recording'" x-cloak @click="togglePause()"
+                                :aria-label="paused ? 'Seguir grabando' : 'Pausar'">
+                            <svg x-show="!paused" xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+                            <svg x-show="paused" xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-secondary" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="6"/></svg>
+                        </button>
+                        <button class="btn btn-ghost btn-circle c-tall sm:hidden" x-show="state === 'idle'" @click="goto(index - 1)" :disabled="index === 0"
                                 aria-label="Texto anterior"><svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M15 18l-6-6 6-6"/></svg></button>
                         <button class="btn btn-primary c-rec"
-                                :data-recording="state === 'recording' ? '' : null"
+                                :data-recording="state === 'recording' && !paused ? '' : null"
                                 @click="state === 'recording' ? stop() : start()"
                                 :aria-label="state === 'recording' ? 'Terminar de grabar' : 'Grabar'">
                             <svg x-show="state !== 'recording'" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM19 11a7 7 0 0 1-14 0M12 18v3M8 21h8"/></svg>
                             <svg x-show="state === 'recording'" x-cloak xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
                         </button>
-                        <button class="btn btn-ghost btn-circle c-tall sm:hidden" @click="goto(index + 1)" :disabled="index === texts.length - 1 || state !== 'idle'"
+                        <button class="btn btn-ghost btn-circle c-tall sm:hidden" x-show="state === 'idle'" @click="goto(index + 1)" :disabled="index === texts.length - 1"
                                 aria-label="Texto siguiente"><svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M9 18l6-6-6-6"/></svg></button>
+                        {# Balances the pause button so the stop button stays centred #}
+                        <span class="size-12" x-show="state === 'recording'" x-cloak aria-hidden="true"></span>
                         </div>
-                        <div class="text-lg tabular-nums" x-text="clock(elapsed)" x-show="state === 'recording'" x-cloak></div>
                         <div class="text-sm c-muted" x-show="state === 'idle'">Pulsa para grabar <kbd class="kbd kbd-sm c-kbd">Espacio</kbd></div>
                         <button type="button" class="btn btn-ghost btn-sm c-tall" x-show="undoable && state === 'idle'" x-cloak @click="undoRedo()">↶ Recuperar la grabación que descartaste <kbd class="kbd kbd-sm c-kbd">U</kbd></button>
-                        <div class="text-sm c-muted" x-show="state === 'recording'" x-cloak>Pulsa para terminar <kbd class="kbd kbd-sm c-kbd">Espacio</kbd></div>
                     </div>
                 </template>
 
@@ -220,7 +248,7 @@
                 <template x-for="item in $store.uploads.mine().filter((i) => i.state === 'failed' || !$store.uploads.persistent)" :key="item.id">
                     <li class="py-2 flex flex-wrap items-center gap-3">
                         <div class="flex-1 min-w-0" :class="item.state === 'failed' && 'c-row-full'">
-                            <div class="truncate text-sm" x-text="item.content"></div>
+                            <div class="truncate text-sm" x-text="item.content"{% if project.language %} lang="{{ project.language }}"{% endif %}></div>
                             <div class="text-sm text-error" x-show="item.state === 'failed'" x-text="item.detail" :title="item.raw"></div>
                             <div class="text-xs c-muted" x-show="item.state !== 'failed'" x-text="item.state === 'sending' ? 'Enviando…' : $store.uploads.online ? 'En espera' : 'Esperando conexión'"></div>
                         </div>
@@ -246,9 +274,9 @@
         <div class="collapse-content">
             <ul class="divide-y divide-base-300">
                 <template x-for="(t, i) in texts" :key="t.id">
-                    <li class="flex items-center gap-3" :class="i === index && !summary && 'bg-base-200'">
-                        <button class="flex-1 min-w-0 text-left truncate c-tall" @click="browse(i)"
-                                :disabled="state !== 'idle'" x-text="t.content"></button>
+                    <li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-1" :class="i === index && !summary && 'bg-base-200'">
+                        <button class="flex-1 min-w-0 max-sm:basis-full text-left truncate c-tall" @click="browse(i)"
+                                :disabled="state !== 'idle'" x-text="t.content"{% if project.language %} lang="{{ project.language }}"{% endif %}></button>
                         <span class="badge whitespace-nowrap"
                               :class="{ queued: 'c-badge-queued', failed: 'badge-error', pending: 'badge-info', approved: 'badge-success', rejected: 'badge-warning' }[statusOf(t)] || 'badge-ghost'"
                               x-text="{ queued: 'Por enviar', failed: 'No se envió', pending: 'Por revisar', approved: 'Aprobada', rejected: 'Grabar otra vez' }[statusOf(t)] || 'Sin grabar'"></span>
@@ -258,6 +286,8 @@
                                 <audio x-ref="player" x-show="src" x-cloak :src="src" controls class="h-8"></audio>
                             </div>
                         </template>
+                        <button class="btn c-quiet-error btn-sm c-tall" x-show="canDelete(t)" :disabled="state !== 'idle'"
+                                @click="removeRecording(t)" :aria-label="`Borrar la grabación del texto ${i + 1}`">Borrar</button>
                     </li>
                 </template>
             </ul>
