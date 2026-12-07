@@ -137,4 +137,5 @@ def test_long_password_trimmed_username_and_health_without_lifespan():
     # /health works even without lifespan and matches schema types
     r_health = client.get("/api/v1/health")
     assert r_health.status_code == 200
+    assert r_health.json()["version"] == "0.1.0"
     assert isinstance(r_health.json()["uptime_worker"], float)

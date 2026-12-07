@@ -12,7 +12,7 @@ class AppSettings:
     APP_NAME: str = "Colecta"
     ROOT_PATH: str | None = None
     APP_DESCRIPTION: str | None = None
-    APP_VERSION: str | None = None
+    APP_VERSION: str = "0.1.0"
     LICENSE_NAME: str | None = None
     CONTACT_NAME: str | None = None
     CONTACT_EMAIL: str | None = None

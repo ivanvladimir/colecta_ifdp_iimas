@@ -4,7 +4,7 @@ from pydantic import BaseModel
 class HealthCheck(BaseModel):
     status: str
     environment: str
-    version: str | None
+    version: str
     uptime_worker: float
     timestamp: str
 
@@ -12,7 +12,7 @@ class HealthCheck(BaseModel):
 class ReadyCheck(BaseModel):
     status: str
     environment: str
-    version: str | None
+    version: str
     app: str
     database: str
     timestamp: str

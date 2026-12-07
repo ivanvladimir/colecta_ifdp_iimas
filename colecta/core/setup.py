@@ -71,6 +71,7 @@ def create_application(
     production, API docs (admin-only unless ENVIRONMENT is local)."""
     kwargs.update(
         title=settings.APP_NAME,
+        version=settings.APP_VERSION,
         root_path=settings.ROOT_PATH,
         description=settings.APP_DESCRIPTION,
         contact={"name": settings.CONTACT_NAME, "email": settings.CONTACT_EMAIL},
