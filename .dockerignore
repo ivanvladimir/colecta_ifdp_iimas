@@ -13,10 +13,14 @@ graphify-out/
 .env.*
 
 # runtime state — these should be volumes, not baked into the image
+data/
 logs/
+batch_users.csv
 crudadmin_data/
 *.db
 *.db-journal
+*.db-wal
+*.db-shm
 
 # stale build artifact (see CLAUDE.md) / unrelated scratch dir
 src/

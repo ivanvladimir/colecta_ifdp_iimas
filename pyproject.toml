@@ -21,7 +21,6 @@ dependencies = [
     "sqlalchemy[asyncio]>=2.0.48",
     "starlette-admin>=1.0.2",
     "structlog>=25.5.0",
-    "uuid6>=2025.0.1",
     "uvicorn>=0.50.2",
 ]
 

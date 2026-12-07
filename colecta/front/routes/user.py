@@ -21,8 +21,6 @@ async def main(
     context = {
         "notlogged_content": notlogged_content,
         "metadata": md.Meta,
-        "active_page": md.Meta.get("active_page", [None])[0],
-        "active_menu": md.Meta.get("active_menu", [None])[0],
     }
 
     return ctx.templates_front.TemplateResponse(
@@ -41,10 +39,7 @@ async def profile_page(
     return ctx.templates_front.TemplateResponse(
         request=request,
         name="user/profile.html",
-        context={
-            "active_page": "profile",
-            "active_menu": None,
-        },
+        context={},
     )
 
 

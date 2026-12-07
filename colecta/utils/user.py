@@ -212,28 +212,68 @@ def create_batch_users(prefix: str, count: int, output: Path):
 
     init_db()
 
-    created: list[tuple[str, str, str]] = []
+    candidates = [
+        (f"{prefix}{n}", f"{prefix}{n}@anonimo.com") for n in range(1, count + 1)
+    ]
+    usernames = [u for u, _ in candidates]
+    emails = [e for _, e in candidates]
+
+    with get_db_ctx() as session:
+        taken_users = set(
+            session.scalars(select(User.username).where(User.username.in_(usernames)))
+        )
+        taken_emails = set(
+            session.scalars(select(User.email).where(User.email.in_(emails)))
+        )
+
+    # Hash outside the write transaction so SQLite isn't locked for ~0.2 s per user.
+    prepared: list[tuple[UserCreateInternal, str]] = []
     skipped: list[str] = []
+    for username, email in candidates:
+        if username in taken_users or email in taken_emails:
+            skipped.append(username)
+            continue
+        password = generate_password()
+        user_create = UserCreate(
+            name="Anonimo",
+            username=username,
+            email=email,
+            institution=None,
+            description=None,
+            password=password,
+            role=UserRole.user,
+        )
+        prepared.append(
+            (
+                UserCreateInternal(
+                    **user_create.model_dump(
+                        exclude={"password", "role", "is_verified"}
+                    ),
+                    hashed_password=get_password_hash(password),
+                    role=UserRole.user,
+                    is_verified=True,
+                ),
+                password,
+            )
+        )
+
+    created: list[tuple[str, str, str]] = []
     output = Path(output)
 
     with get_db_ctx() as session:
-        for n in range(1, count + 1):
-            username = f"{prefix}{n}"
-            email = f"{username}@anonimo.com"
-            password = generate_password()
-            user_create = UserCreate(
-                name="Anonimo",
-                username=username,
-                email=email,
-                institution=None,
-                description=None,
-                password=password,
-                role=UserRole.user,
-            )
-            if _add_user(session, user_create, UserRole.user) is None:
-                skipped.append(username)
+        for user_internal, password in prepared:
+            taken = session.execute(
+                select(User.id).where(
+                    (User.username == user_internal.username)
+                    | (User.email == user_internal.email)
+                )
+            ).first()
+            if taken:
+                skipped.append(user_internal.username)
                 continue
-            created.append((username, email, password))
+            session.add(User(**user_internal.model_dump()))
+            created.append((user_internal.username, user_internal.email, password))
+        session.flush()
 
         # Written before the commit: if this fails, no user is created whose
         # password would be lost (only its hash is stored).

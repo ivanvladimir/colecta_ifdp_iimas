@@ -23,10 +23,11 @@
             </table></div>
             {% if preview.new > preview.sample | length %}<p class="text-sm c-muted">Y {{ preview.new - preview.sample | length }} más.</p>{% endif %}
             {% endif %}
-            <form hx-post="{{ url_for('upload_texts_htmx', project_id=project.id) }}" {{ detail_target | safe }}
+            <form hx-post="{{ url_for('upload_texts_htmx', project_id=project.id) }}" hx-encoding="multipart/form-data" {{ detail_target | safe }}
                   class="flex flex-wrap gap-3">
                 <input type="hidden" name="kind" value="{{ preview.kind }}">
                 {% if preview.filename %}<input type="hidden" name="filename" value="{{ preview.filename }}">{% endif %}
+                {% if preview.prefix %}<input type="hidden" name="prefix" value="{{ preview.prefix }}">{% endif %}
                 <input type="hidden" name="raw" value="{{ preview.raw }}">
                 <input type="hidden" name="confirm" value="1">
                 {% if preview.new %}<button class="btn btn-primary c-tall">Sí, agregar</button>{% endif %}

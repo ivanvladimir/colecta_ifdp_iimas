@@ -74,11 +74,12 @@ data-back-label="Ver proyectos"
             xhr.timeout = 10 * 60 * 1000;
             xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
             xhr.onload = () => {
-                let detail = '';
-                try { detail = JSON.parse(xhr.responseText).detail; } catch (e) {}
-                resolve({ status: xhr.status, detail: typeof detail === 'string' ? detail : '' });
+                let data = {};
+                try { data = JSON.parse(xhr.responseText); } catch (e) {}
+                const detail = typeof data.detail === 'string' ? data.detail : '';
+                resolve({ status: xhr.status, detail, data });
             };
-            xhr.onerror = xhr.ontimeout = xhr.onabort = () => resolve({ status: 0, detail: '' });
+            xhr.onerror = xhr.ontimeout = xhr.onabort = () => resolve({ status: 0, detail: '', data: {} });
             const body = new FormData();
             body.append('audio', blob, 'grabacion');
             body.append('transcription', transcription || '');
@@ -115,9 +116,11 @@ data-back-label="Ver proyectos"
                 return this.mine().filter((i) => i.state === state).length;
             },
             async add(take) {
-                // A new take of the same text replaces one still waiting.
-                for (const old of this.items.filter((i) => i.url === take.url && i.username === take.username && i.state !== 'sending')) {
-                    await this.discard(old);
+                // A new take of the same text replaces earlier ones: discard waiting ones
+                // now, and mark an in-flight one superseded so it never retries over this one.
+                for (const old of this.items.filter((i) => i.url === take.url && i.username === take.username)) {
+                    if (old.state === 'sending') old.superseded = true;
+                    else await this.discard(old);
                 }
                 const id = await takes.add({ ...take, created: Date.now() });
                 const { blob, ...meta } = take;
@@ -154,12 +157,22 @@ data-back-label="Ver proyectos"
                 if (!take) { this.items = this.items.filter((i) => i.id !== item.id); return; }
                 const go = () => sendTake(item.url, take.blob, take.transcription, auth.accessToken, (p) => { item.progress = p; });
                 let result = await go();
-                if (result.status === 401 && await auth.refreshAccessToken()) result = await go();
+                if (!item.superseded && result.status === 401 && await auth.refreshAccessToken()) result = await go();
+                if (item.superseded) {
+                    await this.discard(item);
+                    return;
+                }
                 // Still 401: the session is over. The take stays saved; signing in reloads the page, which resends it.
                 if (result.status === 401 && !auth.showSessionExpired && !auth.showLoginModal) auth.handleUnauthorized();
                 if (result.status >= 200 && result.status < 300) {
                     await this.discard(item);
-                    document.dispatchEvent(new CustomEvent('take-uploaded', { detail: { url: item.url } }));
+                    document.dispatchEvent(new CustomEvent('take-uploaded', {
+                        detail: {
+                            url: item.url,
+                            audio_url: result.data?.audio_url,
+                            delete_url: result.data?.delete_url,
+                        },
+                    }));
                     return;
                 }
                 const s = result.status;
@@ -194,8 +207,9 @@ data-back-label="Ver proyectos"
     function recordingSession(texts) {
         // Native objects stay out of Alpine's reactive proxy: through it,
         // MediaRecorder.mimeType reads empty and a Blob is no longer a Blob.
-        let stream = null, mediaRecorder = null, blob = null, audioCtx = null, frame = null;
+        let stream = null, mediaRecorder = null, blob = null, audioCtx = null, analyser = null, meterBuf = null, frame = null;
         let prev = null;  // the take just discarded with Repetir, until undo is no longer possible
+        let starting = false, saving = false;
         return {
             texts,
             index: 0,
@@ -215,6 +229,7 @@ data-back-label="Ver proyectos"
             undoable: false,  // a take discarded with Repetir can still be brought back
             started: false,  // recorded once this visit: the header can step aside
             browsing: false,  // looking at texts after finishing, instead of the summary
+            listOpen: false,  // lazy-render "Todos los textos" only when opened
             tipsOpen: false,
             autoplay: localStorage.getItem('colecta-autoplay') === '1',  // play the take back as soon as it stops
             init() {
@@ -225,9 +240,27 @@ data-back-label="Ver proyectos"
                 this.$store.uploads.retryAll();  // e.g. after signing in again: send what waited
             },
             get tipsKey() { return `colecta-tips:${this.username}`; },
+            startMeter() {
+                cancelAnimationFrame(frame);
+                const tick = () => {
+                    if (this.state !== 'recording' || this.paused) { frame = null; return; }
+                    analyser.getFloatTimeDomainData(meterBuf);
+                    const rms = Math.sqrt(meterBuf.reduce((a, v) => a + v * v, 0) / meterBuf.length);
+                    const now = Math.max(0, Math.min(1, (20 * Math.log10(rms || 1e-8) + 60) / 60));
+                    this.level = Math.max(now, this.level * 0.92);  // rise fast, fall slowly: readable while speaking
+                    this.elapsed = (performance.now() - this.startedAt) / 1000;
+                    frame = requestAnimationFrame(tick);
+                };
+                frame = requestAnimationFrame(tick);
+            },
+            stopMeter() {
+                cancelAnimationFrame(frame);
+                frame = null;
+                this.level = 0;
+            },
             destroy() {
                 this.dropPrev();
-                cancelAnimationFrame(frame);
+                this.stopMeter();
                 stream?.getTracks().forEach((t) => t.stop());
                 audioCtx?.close();
             },
@@ -257,13 +290,21 @@ data-back-label="Ver proyectos"
                 }
                 return s === 'pending' ? `${name} enviado.` : '';
             },
+            projectUploads() {
+                const urls = new Set(this.texts.map((t) => t.upload_url));
+                return this.$store.uploads.mine().filter((i) => urls.has(i.url));
+            },
+            projectUploadCount(state) {
+                return this.projectUploads().filter((i) => i.state === state).length;
+            },
             // The one line about the queue: how many, and whether they're moving.
             get queueLine() {
-                const u = this.$store.uploads, n = u.count('waiting') + u.count('sending');
+                const u = this.$store.uploads, mine = this.projectUploads();
+                const n = mine.filter((i) => i.state === 'waiting' || i.state === 'sending').length;
                 if (!n) return '';
                 const what = n === 1 ? '1 grabación por enviar' : `${n} grabaciones por enviar`;
                 if (!u.online) return `${what} · sin conexión: se enviarán al volver`;
-                const sending = u.mine().find((i) => i.state === 'sending');
+                const sending = mine.find((i) => i.state === 'sending');
                 return sending ? `${what} · enviando ${Math.round(sending.progress * 100)} %` : what;
             },
             get announce() {
@@ -289,9 +330,9 @@ data-back-label="Ver proyectos"
                 return `Esta grabación no se pudo enviar. ${item?.hint || 'Grábala otra vez.'}`;
             },
             // The finished summary's "see my texts" opens the list, not the recorder.
-            showList() { this.$refs.all.open = true; this.$nextTick(() => this.$refs.all.scrollIntoView({ behavior: 'smooth', block: 'start' })); },
+            showList() { this.listOpen = true; this.$refs.all.open = true; this.$nextTick(() => this.$refs.all.scrollIntoView({ behavior: 'smooth', block: 'start' })); },
             browse(i) { this.browsing = true; this.goto(i); window.scrollTo({ top: 0, behavior: 'smooth' }); },
-            recordAgain(item) { this.browse(this.texts.findIndex((t) => t.upload_url === item.url)); },
+            recordAgain(item) { const i = this.texts.findIndex((t) => t.upload_url === item.url); if (i >= 0) this.browse(i); },
             get doneCount() { return this.texts.filter((t) => !this.isTodo(t)).length; },
             get finished() { return !this.texts.some((t) => this.isTodo(t)); },
             goto(i) {
@@ -310,6 +351,7 @@ data-back-label="Ver proyectos"
                 }
             },
             async start() {
+                if (starting || this.state !== 'idle') return;
                 this.error = '';
                 if (!this.transcription.trim()) { this.error = 'Escribe el texto que vas a leer antes de grabar.'; return; }
                 this.savedUrl = null;
@@ -320,67 +362,68 @@ data-back-label="Ver proyectos"
                     this.error = 'Este navegador no puede grabar audio. Prueba con Chrome, Firefox o Safari recientes.';
                     return;
                 }
-                if (!stream) {
-                    try {
-                        // Noise suppression and echo cancellation alter the voice; keep the signal as recorded.
-                        stream = await navigator.mediaDevices.getUserMedia({
-                            audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false },
-                        });
-                    } catch (e) {
-                        // Blocked earlier is the common case on phones: say how to undo it.
-                        this.error = e.name === 'NotAllowedError'
-                            ? 'El navegador no deja usar el micrófono. Toca el candado o el ícono junto a la dirección de la página, elige Micrófono › Permitir y vuelve a pulsar el botón.'
-                            : e.name === 'NotFoundError'
-                                ? 'No encontramos un micrófono. Conecta uno y vuelve a pulsar el botón.'
-                                : 'No se pudo usar el micrófono. Revisa que esté conectado y vuelve a pulsar el botón.';
-                        return;
+                starting = true;
+                try {
+                    if (!stream) {
+                        try {
+                            // Noise suppression and echo cancellation alter the voice; keep the signal as recorded.
+                            stream = await navigator.mediaDevices.getUserMedia({
+                                audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false },
+                            });
+                        } catch (e) {
+                            // Blocked earlier is the common case on phones: say how to undo it.
+                            this.error = e.name === 'NotAllowedError'
+                                ? 'El navegador no deja usar el micrófono. Toca el candado o el ícono junto a la dirección de la página, elige Micrófono › Permitir y vuelve a pulsar el botón.'
+                                : e.name === 'NotFoundError'
+                                    ? 'No encontramos un micrófono. Conecta uno y vuelve a pulsar el botón.'
+                                    : 'No se pudo usar el micrófono. Revisa que esté conectado y vuelve a pulsar el botón.';
+                            return;
+                        }
+                        audioCtx = new AudioContext();
+                        analyser = audioCtx.createAnalyser();
+                        analyser.fftSize = 1024;
+                        audioCtx.createMediaStreamSource(stream).connect(analyser);
+                        meterBuf = new Float32Array(analyser.fftSize);
                     }
-                    audioCtx = new AudioContext();
-                    const analyser = audioCtx.createAnalyser();
-                    analyser.fftSize = 1024;
-                    audioCtx.createMediaStreamSource(stream).connect(analyser);
-                    const buf = new Float32Array(analyser.fftSize);
-                    const tick = () => {
-                        analyser.getFloatTimeDomainData(buf);
-                        const rms = Math.sqrt(buf.reduce((a, v) => a + v * v, 0) / buf.length);
-                        const now = Math.max(0, Math.min(1, (20 * Math.log10(rms || 1e-8) + 60) / 60));
-                        this.level = Math.max(now, this.level * 0.92);  // rise fast, fall slowly: readable while speaking
-                        if (this.state === 'recording' && !this.paused) this.elapsed = (performance.now() - this.startedAt) / 1000;
-                        frame = requestAnimationFrame(tick);
+                    await audioCtx.resume();
+                    const mimeType = RECORDER_TYPES.find((t) => MediaRecorder.isTypeSupported(t));
+                    const chunks = [];
+                    mediaRecorder = new MediaRecorder(stream, { ...(mimeType && { mimeType }), audioBitsPerSecond: BITRATE });
+                    mediaRecorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+                    mediaRecorder.onstop = () => {
+                        this.stopMeter();
+                        blob = new Blob(chunks, { type: chunks[0]?.type || mediaRecorder.mimeType });
+                        this.previewUrl = URL.createObjectURL(blob);
+                        this.pos = 0;
+                        this.paused = false;
+                        this.state = 'recorded';
+                        this.showCard();  // the original and the box to correct, right above the player
+                        if (this.autoplay) this.$nextTick(() => this.togglePlay());
                     };
-                    tick();
-                }
-                await audioCtx.resume();
-                const mimeType = RECORDER_TYPES.find((t) => MediaRecorder.isTypeSupported(t));
-                const chunks = [];
-                mediaRecorder = new MediaRecorder(stream, { ...(mimeType && { mimeType }), audioBitsPerSecond: BITRATE });
-                mediaRecorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
-                mediaRecorder.onstop = () => {
-                    blob = new Blob(chunks, { type: chunks[0]?.type || mediaRecorder.mimeType });
-                    this.previewUrl = URL.createObjectURL(blob);
-                    this.pos = 0;
+                    this.startedAt = performance.now();
+                    this.elapsed = 0;
+                    mediaRecorder.start();
                     this.paused = false;
-                    this.state = 'recorded';
-                    this.showCard();  // the original and the box to correct, right above the player
-                    if (this.autoplay) this.$nextTick(() => this.togglePlay());
-                };
-                this.startedAt = performance.now();
-                this.elapsed = 0;
-                mediaRecorder.start();
-                this.paused = false;
-                this.state = 'recording';
-                this.showCard();  // the header steps aside: start from the top of the text
+                    this.state = 'recording';
+                    this.startMeter();
+                    this.showCard();  // the header steps aside: start from the top of the text
+                } finally {
+                    starting = false;
+                }
             },
             togglePause() {
                 if (this.state !== 'recording') return;
                 if (this.paused) {
                     this.startedAt += performance.now() - this.pausedAt;  // the clock skips the pause
                     mediaRecorder.resume();
+                    this.paused = false;
+                    this.startMeter();
                 } else {
                     this.pausedAt = performance.now();
                     mediaRecorder.pause();
+                    this.paused = true;
+                    this.stopMeter();
                 }
-                this.paused = !this.paused;
             },
             stop() {
                 if (this.state === 'recording') mediaRecorder.stop();
@@ -427,7 +470,8 @@ data-back-label="Ver proyectos"
                 this.state = 'idle';
             },
             async accept() {
-                if (this.state !== 'recorded' || !this.transcription.trim()) return;
+                if (saving || this.state !== 'recorded' || !this.transcription.trim()) return;
+                saving = true;
                 const t = this.current;
                 try {
                     await this.$store.uploads.add({
@@ -440,6 +484,8 @@ data-back-label="Ver proyectos"
                 } catch (e) {
                     this.error = 'No se pudo guardar la grabación en este equipo (¿disco lleno?). Inténtalo otra vez.';
                     return;
+                } finally {
+                    saving = false;
                 }
                 this.clearTake();
                 this.nextTodo();
@@ -447,9 +493,15 @@ data-back-label="Ver proyectos"
                 // Keyboard and screen-reader users land on the next text, not on <body>.
                 if (!this.summary) { this.showCard(); this.$nextTick(() => this.$refs.prompt?.focus({ preventScroll: true })); }
             },
-            uploaded(url) {
+            uploaded({ url, audio_url, delete_url }) {
                 const t = this.texts.find((x) => x.upload_url === url);
-                if (t) Object.assign(t, { status: 'pending', comment: null });
+                if (t) Object.assign(t, {
+                    status: 'pending',
+                    comment: null,
+                    ...(audio_url && { audio_url }),
+                    ...(delete_url && { delete_url }),
+                    audio_ver: (t.audio_ver || 0) + 1,
+                });
             },
             onKey(e) {
                 if (e.target.closest('input, textarea, select, [contenteditable]')) return;
@@ -554,6 +606,12 @@ data-back-label="Ver proyectos"
                     this.showToast('No se pudo cargar el audio.', 'error');
                 } finally {
                     this.loading = false;
+                }
+            },
+            destroy() {
+                if (this.src) {
+                    URL.revokeObjectURL(this.src);
+                    this.src = null;
                 }
             },
         };

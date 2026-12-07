@@ -1,6 +1,6 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 import bcrypt
@@ -32,7 +32,7 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
 # =============================================================================
 
 
-class TokenType(str, Enum):
+class TokenType(StrEnum):
     ACCESS = "access"
     REFRESH = "refresh"
 
@@ -42,8 +42,14 @@ class TokenType(str, Enum):
 # =============================================================================
 
 
+MAX_PASSWORD_BYTES = 72
+
+
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return bcrypt.checkpw(plain_password.encode(), hashed_password.encode())
+    raw = plain_password.encode()
+    if len(raw) > MAX_PASSWORD_BYTES:
+        return False
+    return bcrypt.checkpw(raw, hashed_password.encode())
 
 
 def get_password_hash(password: str) -> str:
@@ -78,7 +84,7 @@ async def get_active_user(
 async def authenticate_user(
     username_or_email: str, password: str, db: AsyncSession
 ) -> dict[str, Any] | None:
-    db_user = await get_active_user(db, username_or_email)
+    db_user = await get_active_user(db, username_or_email.strip())
 
     # bcrypt takes ~0.25 s and releases the GIL: a thread keeps requests running.
     if not db_user or not await asyncio.to_thread(
@@ -142,18 +148,23 @@ async def verify_token(
     token: str, expected_token_type: TokenType, db: AsyncSession
 ) -> TokenData | None:
     """Verify an HTTP auth token. Checks the DB blacklist."""
-    if await _is_blacklisted(db, token):
-        return None
-
     try:
         payload = jwt.decode(
             token, SECRET_KEY.get_secret_value(), algorithms=[ALGORITHM]
         )
-        if payload.get("token_type") != expected_token_type or not payload.get("sub"):
-            return None
-        return TokenData(username_or_email=payload.get("sub"))
     except jwt.InvalidTokenError:
         return None
+
+    sub = payload.get("sub")
+    if (
+        payload.get("token_type") != expected_token_type
+        or not isinstance(sub, str)
+        or not sub
+    ):
+        return None
+    if await _is_blacklisted(db, token):
+        return None
+    return TokenData(username_or_email=sub)
 
 
 async def blacklist_token(token: str, db: AsyncSession) -> None:

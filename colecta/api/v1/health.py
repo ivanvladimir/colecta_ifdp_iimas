@@ -23,18 +23,15 @@ LOGGER = logging.getLogger(__name__)
 @router.get("/health", response_model=HealthCheck)
 async def health(
     request: Request,
-):
-    http_status = status.HTTP_200_OK
+) -> HealthCheck:
     uptime_seconds = time.monotonic() - request.app.state.start_time
-    response = {
-        "status": STATUS_HEALTHY,
-        "environment": settings.ENVIRONMENT.value,
-        "version": settings.APP_VERSION,
-        "uptime_worker": uptime_seconds,
-        "timestamp": datetime.now(UTC).isoformat(timespec="seconds"),
-    }
-
-    return JSONResponse(status_code=http_status, content=response)
+    return HealthCheck(
+        status=STATUS_HEALTHY,
+        environment=settings.ENVIRONMENT.value,
+        version=settings.APP_VERSION,
+        uptime_worker=uptime_seconds,
+        timestamp=datetime.now(UTC).isoformat(timespec="seconds"),
+    )
 
 
 @router.get("/ready", response_model=ReadyCheck)

@@ -1,5 +1,5 @@
 from datetime import datetime
-from enum import Enum as PyEnum
+from enum import StrEnum
 
 from sqlalchemy import DateTime, Enum, ForeignKey, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
@@ -9,7 +9,7 @@ from ..core.db import Base
 __all__ = ["Project", "ProjectMember", "ProjectText", "Recording", "RecordingStatus"]
 
 
-class RecordingStatus(str, PyEnum):
+class RecordingStatus(StrEnum):
     pending = "pending"
     approved = "approved"
     rejected = "rejected"

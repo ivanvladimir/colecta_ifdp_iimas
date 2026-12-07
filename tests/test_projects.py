@@ -137,15 +137,15 @@ def test_project_flow():
         headers=rec_user,
     )
     assert sniffed.status_code == 200, sniffed.text
-    assert (
-        client.post(
-            upload,
-            files={"audio": ("a", b"v1", "audio/webm;codecs=opus")},
-            data={"transcription": "  uno, pues  "},
-            headers=rec_user,
-        ).status_code
-        == 200
+    r_up = client.post(
+        upload,
+        files={"audio": ("a", b"v1", "audio/webm;codecs=opus")},
+        data={"transcription": "  uno, pues  "},
+        headers=rec_user,
     )
+    assert r_up.status_code == 200
+    up_body = r_up.json()
+    assert up_body["audio_url"] and up_body["delete_url"]
     # The re-take carries the recorder's own version of the prompt, trimmed
     with get_db_ctx() as s:
         assert s.scalars(select(Recording.transcription)).one() == "uno, pues"
@@ -295,3 +295,141 @@ def test_project_flow():
 
     for page in ("/projects", f"/projects/{pid}"):
         assert client.get(page).status_code == 200
+
+
+def test_large_text_confirm_paste_after_delete_and_review_race():
+    pm = _user("tpm2", UserRole.project_manager)
+    rec_user = _user("trec2", UserRole.user)
+    rev1 = _user("trev2a", UserRole.reviewer)
+    rev2 = _user("trev2b", UserRole.reviewer)
+
+    assert (
+        client.post(
+            "/api/v1/projects/create", data={"name": "EdgeCases"}, headers=pm
+        ).status_code
+        == 200
+    )
+    with get_db_ctx() as s:
+        pid = s.scalars(select(Project.id).where(Project.name == "EdgeCases")).one()
+    base = f"/api/v1/projects/{pid}"
+
+    # Pasting after deleting an earlier pasted text must not collide and drop lines
+    client.post(
+        f"{base}/texts",
+        data={"kind": "paste", "pasted": "uno\ndos\ntres", "confirm": "1"},
+        headers=pm,
+    )
+    with get_db_ctx() as s:
+        first_id = s.scalars(
+            select(ProjectText.id)
+            .where(ProjectText.project_id == pid)
+            .order_by(ProjectText.position)
+        ).first()
+    client.post(f"{base}/texts/{first_id}/delete", headers=pm)
+    r = client.post(
+        f"{base}/texts",
+        data={"kind": "paste", "pasted": "cuatro\ncinco", "confirm": "1"},
+        headers=pm,
+    )
+    assert "Se agregaron 2 textos." in r.text and "omitieron" not in r.text
+
+    # Confirming a >1 MB text upload via multipart works up to 5 MB
+    big = ("hola mundo " * 10 + "\n") * 11000  # ~1.2 MB
+    r_prev = client.post(
+        f"{base}/texts",
+        data={"kind": "txt"},
+        files={"file": ("grande.txt", big.encode(), "text/plain")},
+        headers=pm,
+    )
+    assert r_prev.status_code == 200 and "¿Agregar 11000 textos?" in r_prev.text
+    r_conf = client.post(
+        f"{base}/texts",
+        files={
+            "kind": (None, "txt"),
+            "filename": (None, "grande.txt"),
+            "raw": (None, big),
+            "confirm": (None, "1"),
+        },
+        headers=pm,
+    )
+    assert r_conf.status_code == 200 and "Se agregaron 11000 textos." in r_conf.text
+
+    # Two reviewers racing on the same pending recording: second cannot overwrite
+    client.post(
+        f"{base}/members",
+        data={"username": ["trec2", "trev2a", "trev2b"]},
+        headers=pm,
+    )
+    client.post(
+        f"{base}/consent", data={"adult": "true", "agree": "true"}, headers=rec_user
+    )
+    with get_db_ctx() as s:
+        tid = s.scalars(
+            select(ProjectText.id)
+            .where(ProjectText.project_id == pid)
+            .order_by(ProjectText.position)
+        ).first()
+    r_up = client.post(
+        f"{base}/texts/{tid}/recording",
+        files={"audio": ("a", b"v1", "audio/webm")},
+        headers=rec_user,
+    )
+    assert r_up.status_code == 200
+    with get_db_ctx() as s:
+        rec = s.scalars(select(Recording).where(Recording.text_id == tid)).one()
+        rec_id, ver = rec.id, str(rec.updated_at)
+
+    review_url = f"/api/v1/projects/recordings/{rec_id}/review"
+    r1 = client.post(
+        review_url,
+        data={"decision": "rejected", "reason": "Se corta", "version": ver},
+        headers=rev1,
+    )
+    assert r1.status_code == 200
+
+    # Rejected take must not count as completed on /projects list
+    list_html = client.post("/api/v1/projects", headers=rec_user).text
+    assert "Grabaste 0 de" in list_html
+
+    # Second reviewer with the old version gets a clear message and does not overwrite
+    r2 = client.post(
+        review_url,
+        data={"decision": "approved", "version": ver},
+        headers=rev2,
+    )
+    assert "Otra persona ya revisó" in r2.text
+    with get_db_ctx() as s:
+        assert s.get(Recording, rec_id).status.value == "rejected"
+
+    # Oversized paste (>5 MB) is refused on preview, and unknown kind with raw returns 400
+    r_big_paste = client.post(
+        f"{base}/texts",
+        data={"kind": "paste", "pasted": "a" * (5 * 1024 * 1024 + 10)},
+        headers=pm,
+    )
+    assert r_big_paste.status_code == 200 and "pasa de 5 MB" in r_big_paste.text
+    assert (
+        client.post(
+            f"{base}/texts",
+            data={"kind": "bogus", "raw": "hola"},
+            headers=pm,
+        ).status_code
+        == 400
+    )
+
+    # Pasted preview prefix is preserved on confirm
+    r_pref = client.post(
+        f"{base}/texts",
+        data={"kind": "paste", "raw": "seis", "prefix": "20260101", "confirm": "1"},
+        headers=pm,
+    )
+    assert r_pref.status_code == 200 and "Se agregaron 1 textos." in r_pref.text
+    with get_db_ctx() as s:
+        assert (
+            s.scalars(
+                select(ProjectText.key).where(
+                    ProjectText.project_id == pid, ProjectText.key == "20260101_0001"
+                )
+            ).one()
+            == "20260101_0001"
+        )

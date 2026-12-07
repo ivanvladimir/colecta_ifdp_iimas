@@ -15,7 +15,7 @@
                     {% if p.description %}<div class="text-sm c-muted">{{ p.description }}</div>{% endif %}
                     <div class="text-sm mt-1">
                     {% if role == 'user' %}
-                        {% set done = s.values() | sum %}
+                        {% set done = (s.values() | sum) - s.get('rejected', 0) %}
                         Grabaste {{ done }} de {{ total }}
                         {%- if s.get('rejected') %} · <span class="text-error">{{ s.rejected }} por grabar otra vez</span>{% endif %}
                     {% elif role == 'reviewer' %}

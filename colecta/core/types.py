@@ -1,9 +1,9 @@
-from enum import Enum
+from enum import StrEnum
 
 from pydantic import BaseModel
 
 
-class UserRole(str, Enum):
+class UserRole(StrEnum):
     user = "user"
     project_manager = "project_manager"
     reviewer = "reviewer"

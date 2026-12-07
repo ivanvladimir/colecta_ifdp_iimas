@@ -44,7 +44,8 @@
                     <p class="text-base-content/60">@{{ user.username }}</p>
                 </div>
                 <div class="ml-auto flex flex-col gap-1 items-end shrink-0">
-                    <span class="badge badge-primary badge-sm">{{ user.role }}</span>
+                    {% set role_labels = {'user': 'Grabador(a)', 'project_manager': 'Coordinador(a)', 'reviewer': 'Revisor(a)', 'admin': 'Administrador(a)'} %}
+                    <span class="badge badge-primary badge-sm">{{ role_labels.get(user.role, user.role) }}</span>
                     <span class="badge {{ 'badge-success' if user.is_verified else 'badge-ghost' }} badge-sm">
                         {{ 'Verificado' if user.is_verified else 'No verificado' }}
                     </span>

@@ -4,7 +4,7 @@
      x-data='recordingSession({{ texts | tojson }})'
      x-effect="document.title = `${state === 'recording' ? '● Grabando · ' : ''}${ {{ project.name | tojson | forceescape }} } · ${summary ? 'terminado' : `${index + 1} de {{ n }}`} | Colecta`"
      @keydown.window="onKey($event)"
-     @take-uploaded.document="uploaded($event.detail.url)"
+     @take-uploaded.document="uploaded($event.detail)"
      @beforeunload.window="if (unsaved()) { $event.preventDefault(); $event.returnValue = ''; }">
 
     {# While recording, only the text and the controls: the header and progress step aside. #}
@@ -47,13 +47,13 @@
         </div>
         <progress class="progress progress-primary w-full" value="0" :value="doneCount" max="{{ n }}"
                   aria-label="Textos grabados"></progress>
-        <div class="flex flex-wrap items-center gap-2 mt-2 text-sm" x-show="$store.uploads.mine().length" x-cloak>
+        <div class="flex flex-wrap items-center gap-2 mt-2 text-sm" x-show="projectUploads().length" x-cloak>
             <span class="badge h-auto py-0.5" :class="$store.uploads.online ? 'c-badge-queued' : 'badge-warning'"
                   x-show="queueLine" x-text="queueLine"></span>
-            <button class="link text-sm c-tall" x-show="$store.uploads.online && $store.uploads.mine().some((i) => i.state === 'waiting' && i.error)"
+            <button class="link text-sm c-tall" x-show="$store.uploads.online && projectUploads().some((i) => i.state === 'waiting' && i.error)"
                     @click="$store.uploads.retryAll()">Reintentar ahora</button>
-            <span class="badge badge-error h-auto py-0.5" x-show="$store.uploads.count('failed')"
-                  x-text="$store.uploads.count('failed') === 1 ? '1 grabación no se pudo enviar' : `${$store.uploads.count('failed')} grabaciones no se pudieron enviar`"></span>
+            <span class="badge badge-error h-auto py-0.5" x-show="projectUploadCount('failed')"
+                  x-text="projectUploadCount('failed') === 1 ? '1 grabación no se pudo enviar' : `${projectUploadCount('failed')} grabaciones no se pudieron enviar`"></span>
         </div>
     </div>
 
@@ -238,14 +238,14 @@
     </template>
 
     {# ─── Upload queue ─── #}
-    <section x-show="$store.uploads.count('failed') || ($store.uploads.mine().length && !$store.uploads.persistent)" x-cloak class="card bg-base-200" aria-labelledby="queue-title">
+    <section x-show="projectUploadCount('failed') || (projectUploads().length && !$store.uploads.persistent)" x-cloak class="card bg-base-200" aria-labelledby="queue-title">
         <div class="card-body gap-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
-                <h2 id="queue-title" class="font-semibold" x-text="$store.uploads.count('failed') ? 'Grabaciones que no se enviaron' : 'Grabaciones por enviar'"></h2>
+                <h2 id="queue-title" class="font-semibold" x-text="projectUploadCount('failed') ? 'Grabaciones que no se enviaron' : 'Grabaciones por enviar'"></h2>
             </div>
             <p class="text-sm font-semibold" x-show="!$store.uploads.persistent">Este navegador no deja guardar las grabaciones en el equipo: no cierres esta página hasta que se envíen todas.</p>
             <ul class="divide-y divide-base-300">
-                <template x-for="item in $store.uploads.mine().filter((i) => i.state === 'failed' || !$store.uploads.persistent)" :key="item.id">
+                <template x-for="item in projectUploads().filter((i) => i.state === 'failed' || !$store.uploads.persistent)" :key="item.id">
                     <li class="py-2 flex flex-wrap items-center gap-3">
                         <div class="flex-1 min-w-0" :class="item.state === 'failed' && 'c-row-full'">
                             <div class="truncate text-sm" x-text="item.content"{% if project.language %} lang="{{ project.language }}"{% endif %}></div>
@@ -269,9 +269,10 @@
     </section>
 
     {# ─── All texts ─── #}
-    <details class="collapse collapse-arrow border border-base-300" x-ref="all">
+    <details class="collapse collapse-arrow border border-base-300" x-ref="all" @toggle="listOpen = $el.open">
         <summary class="collapse-title font-semibold">Todos los textos</summary>
         <div class="collapse-content">
+            <template x-if="listOpen">
             <ul class="divide-y divide-base-300">
                 <template x-for="(t, i) in texts" :key="t.id">
                     <li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-1" :class="i === index && !summary && 'bg-base-200'">
@@ -280,7 +281,7 @@
                         <span class="badge whitespace-nowrap"
                               :class="{ queued: 'c-badge-queued', failed: 'badge-error', pending: 'badge-info', approved: 'badge-success', rejected: 'badge-warning' }[statusOf(t)] || 'badge-ghost'"
                               x-text="{ queued: 'Por enviar', failed: 'No se envió', pending: 'Por revisar', approved: 'Aprobada', rejected: 'Grabar otra vez' }[statusOf(t)] || 'Sin grabar'"></span>
-                        <template x-if="t.audio_url && ['pending', 'approved', 'rejected'].includes(statusOf(t))">
+                        <template x-for="v in (t.audio_url && ['pending', 'approved', 'rejected'].includes(statusOf(t)) ? [t.audio_ver || 0] : [])" :key="v">
                             <div x-data="clip(t.audio_url)">
                                 <button class="btn c-quiet btn-sm" x-show="!src" @click="load()" :disabled="loading">Escuchar</button>
                                 <audio x-ref="player" x-show="src" x-cloak :src="src" controls class="h-8"></audio>
@@ -291,6 +292,7 @@
                     </li>
                 </template>
             </ul>
+            </template>
         </div>
     </details>
     {% else %}

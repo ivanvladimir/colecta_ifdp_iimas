@@ -1,4 +1,3 @@
-import time
 from pathlib import Path
 
 import markdown
@@ -16,11 +15,6 @@ _ALLOWED_ATTRIBUTES = {tag: set(attrs) for tag, attrs in nh3.ALLOWED_ATTRIBUTES.
 for _tag in ("a", "sup", "div", "p", "span", "ol", "li", "code", "pre", "i", "h1", "h2", "h3", "h4", "h5", "h6"):
     _ALLOWED_ATTRIBUTES.setdefault(_tag, set())
     _ALLOWED_ATTRIBUTES[_tag] |= {"id", "class"}
-
-# `<a data-url-for="route_name" data-url-for-params='{"key": "value"}'>` lets content
-# authors link to app routes by name without running Jinja/url_for over their (untrusted)
-# markdown text: base.html resolves these client-side. See base.html's colectaUrlFor.
-_ALLOWED_ATTRIBUTES["a"] |= {"data-url-for", "data-url-for-params"}
 
 
 def render_markdown(content_text: str) -> tuple[markdown.Markdown, str]:
@@ -57,30 +51,19 @@ def markdown_page(
 
 def render_markdown_page(
     view_name: str,
-    template_file: Path,
+    template_file: str,
     request: Request,
     templates_front: Jinja2Templates,
     content_dir: Path,
-    context: dict = {},
-    is_main: bool = False,
 ) -> HTMLResponse:
-    start_time = time.time()
-
     md, content_html = markdown_page(view_name, content_dir)
-
-    context_ = {
-        "content": content_html,
-        "metadata": md.Meta,
-        "toc": md.toc_tokens if md.Meta.get("toc") else [],
-        "scope": "public",
-        "active_page": "main" if is_main else md.Meta.get("active_page", [None])[0],
-        "active_menu": None if is_main else md.Meta.get("active_menu", [None])[0],
-        "elapsed_time_seconds": f"{time.time() - start_time:2.3f}",
-    }
-    context_.update(context)
 
     return templates_front.TemplateResponse(
         request=request,
         name=template_file,
-        context=context_,
+        context={
+            "content": content_html,
+            "metadata": md.Meta,
+            "toc": md.toc_tokens if md.Meta.get("toc") else [],
+        },
     )

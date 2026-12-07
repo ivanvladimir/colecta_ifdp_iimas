@@ -1,9 +1,8 @@
 from datetime import datetime
+from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, Enum, String, func
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import DateTime, Enum, String, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column
-from uuid6 import uuid7
 
 from ..core.db import Base
 from ..core.types import UserRole
@@ -21,8 +20,8 @@ class User(Base):
     profile_image_url: Mapped[str | None] = mapped_column(String, nullable=True)
     institution: Mapped[str | None] = mapped_column(String, nullable=True)
     description: Mapped[str | None] = mapped_column(String, nullable=True)
-    uuid: Mapped[uuid7] = mapped_column(
-        UUID(as_uuid=True), default_factory=uuid7, unique=True
+    uuid: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), default_factory=uuid4, unique=True
     )
 
     role: Mapped[UserRole] = mapped_column(

@@ -1,14 +1,9 @@
 import os
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
 
 from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from starlette.config import Config
-
-current_file_dir = os.path.dirname(os.path.realpath(__file__))
-env_path = os.path.join(current_file_dir, "..", "..", ".env")
-config = Config(env_path)
 
 APP_ROOT = Path(__file__).resolve().parent.parent
 
@@ -67,7 +62,7 @@ class AdminSettings:
     SESSION_SECURE_COOKIES: bool = True
 
 
-class EnvironmentOption(str, Enum):
+class EnvironmentOption(StrEnum):
     LOCAL = "local"
     STAGING = "staging"
     PRODUCTION = "production"

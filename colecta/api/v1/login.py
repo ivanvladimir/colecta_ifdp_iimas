@@ -1,12 +1,13 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response
+from fastapi.responses import JSONResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...api.dependencies import get_current_user
-from ...core.config import settings
+from ...core.config import EnvironmentOption, settings
 from ...core.db.database import async_get_db
 from ...core.exceptions.http_exceptions import (
     UnauthorizedException,
@@ -20,6 +21,7 @@ from ...core.security import (
     blacklist_token,
     create_access_token,
     create_refresh_token,
+    get_active_user,
     verify_token,
 )
 from ...core.types import UserResponse, UserRole
@@ -61,12 +63,19 @@ class MessageResponse(BaseModel):
 # =============================================================================
 
 
+def _cookie_secure() -> bool:
+    return (
+        settings.SESSION_SECURE_COOKIES
+        and settings.ENVIRONMENT != EnvironmentOption.LOCAL
+    )
+
+
 def clear_refresh_cookie(response: Response) -> None:
     """Clear the refresh token cookie."""
     response.delete_cookie(
         key="refresh_token",
         path="/",  # Must match the path used when setting
-        secure=settings.ENVIRONMENT == "production",
+        secure=_cookie_secure(),
         httponly=True,
         samesite="lax",
     )
@@ -79,11 +88,18 @@ def set_refresh_cookie(response: Response, token: str) -> None:
         key="refresh_token",
         value=token,
         httponly=True,
-        secure=settings.ENVIRONMENT == "production",
+        secure=_cookie_secure(),
         samesite="lax",
         max_age=max_age,
         path="/",
     )
+
+
+def _unauthorized_clear(detail: str) -> JSONResponse:
+    """Return 401 and clear the refresh cookie (raising HTTPException discards Response)."""
+    err = JSONResponse(status_code=401, content={"detail": detail})
+    clear_refresh_cookie(err)
+    return err
 
 
 # =============================================================================
@@ -160,26 +176,25 @@ async def get_current_user_info(
 @router.post("/refresh", response_model=Token)
 async def refresh_access_token(
     request: Request,
-    response: Response,
     db: Annotated[AsyncSession, Depends(async_get_db)],
-) -> Token:
+) -> Token | Response:
     """
     Refresh access token using refresh token from cookie.
     Clears cookie if refresh token is invalid.
     """
     refresh_token = request.cookies.get("refresh_token")
     if not refresh_token:
-        clear_refresh_cookie(response)
-        raise UnauthorizedException("Refresh token missing.")
+        return _unauthorized_clear("Refresh token missing.")
 
     user_data = await verify_token(refresh_token, TokenType.REFRESH, db)
     if not user_data:
-        clear_refresh_cookie(response)
-        raise UnauthorizedException("Invalid refresh token.")
+        return _unauthorized_clear("Invalid refresh token.")
 
-    new_access_token = await create_access_token(
-        data={"sub": user_data.username_or_email}
-    )
+    user = await get_active_user(db, user_data.username_or_email)
+    if not user:
+        return _unauthorized_clear("User not active.")
+
+    new_access_token = await create_access_token(data={"sub": user["username"]})
     return Token(access_token=new_access_token, token_type="bearer")
 
 

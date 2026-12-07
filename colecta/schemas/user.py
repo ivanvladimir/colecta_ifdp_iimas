@@ -26,8 +26,11 @@ _PASSWORD_ERROR = (
 
 
 def _check_password_strength(value: str | None) -> str | None:
-    if value is not None and not _PASSWORD_RE.match(value):
-        raise ValueError(_PASSWORD_ERROR)
+    if value is not None:
+        if len(value.encode()) > 72:
+            raise ValueError("Password must be at most 72 bytes long.")
+        if not _PASSWORD_RE.match(value):
+            raise ValueError(_PASSWORD_ERROR)
     return value
 
 

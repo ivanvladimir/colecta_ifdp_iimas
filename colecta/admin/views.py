@@ -6,7 +6,8 @@ import asyncio
 import dataclasses
 from typing import Any
 
-from sqlalchemy import inspect
+from pydantic import ValidationError
+from sqlalchemy import inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import Request
 from starlette_admin import PasswordField
@@ -16,6 +17,7 @@ from starlette_admin.helpers import on_commit
 
 from ..core.security import get_password_hash
 from ..models.user import User
+from ..schemas.user import UserCreate
 
 
 class DataclassModelView(ModelView):
@@ -98,11 +100,66 @@ class UserView(DataclassModelView):
     exclude_fields_from_edit = ["id", "uuid", "created_at"]
     searchable_fields = ["name", "username", "email", "institution"]
 
+    def can_delete(self, request: Request) -> bool:
+        """Soft-delete via `is_deleted`: hard-deleting users breaks FKs."""
+        return False
+
+    async def _validate_user_fields(
+        self,
+        request: Request,
+        data: dict[str, Any],
+        obj: Any,
+        *,
+        require_password: bool,
+    ) -> None:
+        password = data.get("password") or ""
+        if require_password and not password:
+            raise FormValidationError({"password": "La contraseña es obligatoria."})
+        name = (data.get("name") or "").strip()
+        username = (data.get("username") or "").strip()
+        email = (data.get("email") or "").strip()
+        try:
+            UserCreate(
+                name=name,
+                username=username,
+                email=email,
+                # Placeholder passes validation when editing without changing password.
+                password=password or "Valid1!a",
+            )
+        except ValidationError as e:
+            raise FormValidationError(
+                {str(err["loc"][0]): err["msg"] for err in e.errors()}
+            ) from e
+
+        obj.name = name
+        obj.username = username
+        obj.email = email
+
+        session: AsyncSession = request.state.session
+        errors: dict[str | int, Any] = {}
+        current_id = getattr(obj, "id", None)
+        with session.no_autoflush:
+            for field, col, val, msg in (
+                (
+                    "username",
+                    User.username,
+                    username,
+                    "Ese nombre de usuario ya está en uso.",
+                ),
+                ("email", User.email, email, "Ese correo ya está en uso."),
+            ):
+                q = select(User.id).where(col == val)
+                if current_id is not None:
+                    q = q.where(User.id != current_id)
+                if await session.scalar(q) is not None:
+                    errors[field] = msg
+        if errors:
+            raise FormValidationError(errors)
+
     async def before_create(
         self, request: Request, data: dict[str, Any], obj: Any
     ) -> None:
-        if not data.get("password"):
-            raise FormValidationError({"password": "La contraseña es obligatoria."})
+        await self._validate_user_fields(request, data, obj, require_password=True)
         obj.hashed_password = await asyncio.to_thread(
             get_password_hash, data["password"]
         )
@@ -110,6 +167,7 @@ class UserView(DataclassModelView):
     async def before_edit(
         self, request: Request, data: dict[str, Any], obj: Any
     ) -> None:
+        await self._validate_user_fields(request, data, obj, require_password=False)
         if data.get("password"):
             obj.hashed_password = await asyncio.to_thread(
                 get_password_hash, data["password"]

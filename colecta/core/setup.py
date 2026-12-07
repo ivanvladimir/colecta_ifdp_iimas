@@ -1,9 +1,11 @@
+import os
+import sys
 import time
 from collections.abc import AsyncGenerator, Callable
 from contextlib import _AsyncGeneratorContextManager, asynccontextmanager
-from pathlib import Path
 from typing import Any
 
+import anyio
 import fastapi
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
@@ -12,7 +14,6 @@ from fastapi.staticfiles import StaticFiles
 from fastapi_tailwind import tailwind
 
 from ..api.dependencies import get_current_admin
-from ..middleware.logger_middleware import LoggerMiddleware
 from ..models import *  # noqa: F403
 from .config import EnvironmentOption, Settings
 from .db.database import async_engine as engine
@@ -35,12 +36,25 @@ def lifespan_factory(
             async with engine.begin() as conn:
                 await conn.run_sync(create_schema)
 
-        tailwind.compile(
-            settings.STATIC_DIR_PATH / "output.css",
-            tailwind_stylesheet_path=Path("colecta/resources/input.css"),
+        watch = "--reload" in sys.argv
+        out_css = settings.STATIC_DIR_PATH / "output.css"
+        target = out_css if watch else out_css.with_name(f".output.{os.getpid()}.css")
+        proc = tailwind.compile(
+            target,
+            tailwind_stylesheet_path=settings.APP_ROOT_PATH / "resources" / "input.css",
+            watch=watch,
         )
+        if not watch:
+            await anyio.to_thread.run_sync(proc.wait)
+            if target.is_file():
+                os.replace(target, out_css)
 
-        yield
+        try:
+            yield
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                await anyio.to_thread.run_sync(proc.wait)
 
     return lifespan
 
@@ -72,6 +86,7 @@ def create_application(
         )
 
     application = FastAPI(lifespan=lifespan, **kwargs)
+    application.state.start_time = time.monotonic()
     if settings.FORCE_HTTPS:
 
         @application.middleware("http")
@@ -85,7 +100,6 @@ def create_application(
     application.mount(
         "/static", StaticFiles(directory=settings.STATIC_DIR_PATH), name="static"
     )
-    application.add_middleware(LoggerMiddleware)
 
     if settings.ENVIRONMENT != EnvironmentOption.PRODUCTION:
         docs_router = APIRouter()
