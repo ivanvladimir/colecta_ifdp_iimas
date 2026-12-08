@@ -475,7 +475,6 @@
                     const refreshed = await this.refreshAccessToken();
                     if (!refreshed) {
                         this.clearAuth();
-                        this.showSessionExpired = true;
                     }
                 },
                 
