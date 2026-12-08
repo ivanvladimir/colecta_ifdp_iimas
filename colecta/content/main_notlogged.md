@@ -13,13 +13,13 @@ active_page: main
 </div>
 <div class="c-sample">
 <p class="c-sample-meta">Así se ve un texto para grabar</p>
-<p class="c-sample-text" lang="nah">Niltze, ¿quen otimotlanehuih?</p>
+<p class="c-sample-text">Este es un texto a grabar</p>
 <div class="c-sample-mic"><span class="c-mic"></span></div>
 <p class="c-sample-meta">Pulsa para grabar</p>
 </div>
 </div>
 <ol class="c-steps">
-<li><span class="c-step-n">1</span><h2>Lee el texto</h2><p>Aparece un texto a la vez, en letra grande.</p></li>
+<li><span class="c-step-n">1</span><h2>Lee y ajusta el texto</h2><p>Aparece un texto a la vez, en letra grande. Puedes corregirlo o adaptarlo según tu interpretación antes de grabar.</p></li>
 <li><span class="c-step-n">2</span><h2>Graba tu voz</h2><p>Escúchate y guarda la grabación, o repítela. Sin prisa.</p></li>
 <li><span class="c-step-n">3</span><h2>Alguien la revisa</h2><p>Si hay que grabar otra vez, te decimos por qué.</p></li>
 </ol>
